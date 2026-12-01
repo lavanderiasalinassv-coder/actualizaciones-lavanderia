@@ -62,6 +62,16 @@ const listarAvisosEnviados = async (req, res) => {
   );
 };
 
+const listarLecturasNotificaciones = async (req, res) => {
+  if (!esDesarrollador(req))
+    return res.status(403).json({ error: "Solo el desarrollador puede consultar las lecturas." });
+
+  const usuario = identidad(req);
+  if (!usuario.id)
+    return res.status(401).json({ error: "La sesión no es válida." });
+
+  return res.json(await obtenerTodosLosAvisosEnviados());
+};
 const listarProblemas = async (req, res) => {
   if (!esDesarrollador(req))
     return res
@@ -206,7 +216,7 @@ const marcarComoLeida = async (req, res) => {
   const usuario = identidad(req);
   if (!usuario.id)
     return res.status(401).json({ error: "La sesiÃ³n no es vÃ¡lida." });
-  await marcarLeida(req.params.id, usuario.id, usuario.rol);
+  await marcarLeida(req.params.id, usuario.id, usuario.rol, usuario.nombre);
   res.status(204).send();
 };
 
@@ -260,6 +270,7 @@ const eliminarNotificacionPorId = async (req, res) => {
 module.exports = {
   listarNotificaciones,
   listarAvisosEnviados,
+  listarLecturasNotificaciones,
   listarProblemas,
   listarMisProblemas,
   reportarProblema,

@@ -24,7 +24,7 @@
           <span class="configuracion-opcion-icono" aria-hidden="true">🧾</span>
           <span class="configuracion-opcion-texto"><strong>Diseño de tickets y prendas</strong><small>Personaliza y previsualiza los formatos de impresión</small></span>
         </button>
-        <button class="configuracion-opcion tema-sali" @click="irA('/tabs/impresora')">
+        <button v-if="!['cajero', 'recepcionista', 'operador'].includes(rol)" class="configuracion-opcion tema-sali" @click="irA('/tabs/impresora')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
           <span class="configuracion-opcion-icono" aria-hidden="true">🖨️</span>
           <span class="configuracion-opcion-texto"><strong>Impresora Bluetooth</strong><small>Selecciona la impresora predeterminada para este dispositivo</small></span>
@@ -223,7 +223,7 @@ import { getApiBaseUrl } from '@/composables/useApiConfig'
 const ADMIN_PASSWORD = '592647'
 
 const router = useRouter()
-const { esAdministrador, usuarioActual } = useSesion()
+const { esAdministrador, usuarioActual, rol } = useSesion()
 type ElectronPublicacionAPI = {
   puedePublicarActualizacion?: () => Promise<boolean>
   comprobarVersionPublicacion?: () => Promise<{ available: boolean; reason?: string; version?: string; publicada?: boolean }>

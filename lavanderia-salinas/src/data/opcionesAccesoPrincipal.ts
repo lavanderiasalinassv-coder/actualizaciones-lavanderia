@@ -41,7 +41,7 @@ export type AccesoDirecto = {
 export const OPCIONES_ACCESO_PRINCIPAL: AccesoDirecto[] = [
   { route: '/tabs/home', label: 'Vender', icon: cartOutline, color: '', destacado: true, roles: ['administrador', 'recepcionista', 'cajero'] },
   { route: '/tabs/ordenes', label: 'Órdenes', icon: documentTextOutline, color: '#2563eb', roles: ['administrador', 'recepcionista', 'cajero', 'operador'] },
-  { route: '/tabs/reportes', label: 'Caja y Reportes', icon: statsChartOutline, color: '#0d9488', roles: ['administrador', 'cajero'] },
+  { route: '/tabs/reportes', label: 'Caja y Reportes', icon: statsChartOutline, color: '#0d9488', roles: ['administrador', 'recepcionista', 'cajero', 'operador'] },
   { route: '/tabs/calendario', label: 'Calendario', icon: calendarOutline, color: '#0d5681', roles: ['administrador', 'recepcionista', 'cajero', 'operador'] },
   { route: '/tabs/clientes', label: 'Clientes', icon: peopleOutline, color: '#7c3aed', roles: ['administrador'] },
   { route: '/tabs/productos', label: 'Catálogo', icon: shirtOutline, color: '#c026d3', roles: ['administrador'] },

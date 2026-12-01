@@ -39,7 +39,7 @@
               Terminar turno
             </ion-button>
           </template>
-          <p v-else class="turno-panel-restriccion">Modo cajero: solo apertura de turno</p>
+          <p v-else class="turno-panel-restriccion">Solo apertura de turno</p>
         </div>
       </section>
 
@@ -871,7 +871,7 @@ interface Usuario {
 const usuario = ref<Usuario>({ nombre: 'Usuario' })
 const esCajero = computed(() => {
   const rol = (usuario.value.rol ?? '').toLowerCase()
-  return rol === 'cajero' || rol === 'caja'
+  return ['cajero', 'caja', 'recepcionista', 'operador'].includes(rol)
 })
 const esAdministrador = computed(() => {
   const rol = (usuario.value.rol ?? '').toLowerCase()

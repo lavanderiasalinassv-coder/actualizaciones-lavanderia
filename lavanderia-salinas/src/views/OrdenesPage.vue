@@ -948,7 +948,7 @@
                       type="date"
                       class="fecha-orden-picker"
                       aria-label="Fecha de creación"
-                      :disabled="!esAdministrador || ordenSeleccionada.estado === 'cerrada'"
+                      :disabled="!esAdministrador"
                     />
                   </div>
                   <span>🕒 Hora: {{ formatearHora(ordenSeleccionada.createdAt) }}</span>
@@ -956,13 +956,12 @@
               </section>
 
               <button
-                v-if="esAdministrador && ordenSeleccionada.estado !== 'cerrada'"
+                v-if="esAdministrador"
                 type="button"
                 class="guardar-fechas-orden"
                 :disabled="
                   guardandoFechas ||
                   peticionOrdenEnCurso ||
-                  !fechaEntregaBorrador ||
                   recalculandoMoraOrdenId === ordenSeleccionada.id
                 "
                 @click="guardarFechasOrden"
@@ -1847,8 +1846,8 @@ const pingServidorMientrasEditaOrden = async () => {
 const { servicios, cargarCatalogo } = useCatalogo()
 const { clientesConEstado } = useClientes()
 const { turno } = useTurno()
-const { esAdministrador, esOperador, usuarioActual, rol } = useSesion()
-const puedeVerMontos = computed(() => esAdministrador.value || rol.value === 'cajero')
+const { esAdministrador, esOperador, usuarioActual } = useSesion()
+const puedeVerMontos = computed(() => true)
 const { historialCierres, cargarHistorial } = useHistorialCierres()
 const mostrarRestaurarCerrada = computed(() =>
   props.mostrarRestaurarCerrada === true || esAdministrador.value
@@ -2040,11 +2039,7 @@ const estadosCambio = [
   { value: 'entregado' as const, label: 'Entregado', icono: bagCheckOutline }
 ]
 
-const estadosCambioVisibles = computed(() =>
-  esOperador.value
-    ? estadosCambio.filter((estado) => estado.value === 'en_proceso' || estado.value === 'listo')
-    : estadosCambio
-)
+const estadosCambioVisibles = computed(() => estadosCambio)
 
 // Una orden cerrada ya completó todo el flujo: la barra queda fija en gris,
 // 100% llena y sin el destello del último punto.
@@ -3465,12 +3460,12 @@ const reintentarRecalculoMora = async () => {
 
 const guardarFechasOrden = async () => {
   const orden = ordenSeleccionada.value
-  if (!esAdministrador.value || !orden || !fechaCreacionBorrador.value || !fechaEntregaBorrador.value || guardandoFechas.value) return
+  if (!esAdministrador.value || !orden || !fechaCreacionBorrador.value || guardandoFechas.value) return
 
   guardandoFechas.value = true
   try {
-    const fechaEntregaCambio = fechaEntregaBorrador.value !== (orden.fechaEntrega ?? '')
-    const horaEntregaCambio = horaEntregaBorrador.value !== (orden.horaEntrega ?? '')
+    const fechaEntregaCambio = Boolean(fechaEntregaBorrador.value) && fechaEntregaBorrador.value !== (orden.fechaEntrega ?? '')
+    const horaEntregaCambio = Boolean(horaEntregaBorrador.value) && horaEntregaBorrador.value !== (orden.horaEntrega ?? '')
     const cambios: {
       fechaCreacion: string
       fechaEntrega?: string
@@ -4151,7 +4146,8 @@ const puedeCambiarEstado = (estadoActual: OrdenEstado, estadoDestino: OrdenEstad
   }
   if (esOperador.value) {
     return (estadoActual === 'pendiente' && estadoDestino === 'en_proceso') ||
-           (estadoActual === 'en_proceso' && estadoDestino === 'listo')
+           (estadoActual === 'en_proceso' && estadoDestino === 'listo') ||
+           (estadoActual === 'listo' && estadoDestino === 'entregado')
   }
 
   const indiceDestino = estadosOrden.indexOf(estadoDestino)
@@ -4228,7 +4224,6 @@ const solicitarCambioEstado = (
   }
 
   if (
-    esOperador.value &&
     estadoDestino === 'en_proceso' &&
     orden.estado === 'pendiente'
   ) {
@@ -4343,8 +4338,8 @@ const confirmarRecepcionModal = async () => {
 
   try {
     const notaInterna = [
-      `Recepción por operador: ${cantidadRecibida} de ${cantidadOriginal} prendas${cantidadRecibida !== cantidadOriginal ? ' (cantidad diferente)' : ''}`,
-      notaLimpia ? `Nota del operador: ${notaLimpia}` : ''
+      `Recepción confirmada: ${cantidadRecibida} de ${cantidadOriginal} prendas${cantidadRecibida !== cantidadOriginal ? ' (cantidad diferente)' : ''}`,
+      notaLimpia ? `Nota de recepción: ${notaLimpia}` : ''
     ].filter(Boolean).join(' | ')
 
     const ordenActualizada = await cambiarEstado(orden.id, 'en_proceso', {

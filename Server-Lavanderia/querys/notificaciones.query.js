@@ -96,13 +96,34 @@ const obtenerAvisosDeAutor = async (autorId) => {
 
 const obtenerTodosLosAvisosEnviados = async () => {
   const [rows] = await consultarConReintentoDeConexion(
-    `SELECT * FROM notificaciones
-     WHERE tipo = 'aviso'
-     ORDER BY creada_at DESC`,
+    `SELECT n.*,
+       l.usuario_id AS lectura_usuario_id,
+       COALESCE(NULLIF(l.nombre_usuario, ''), u.nombre) AS lectura_nombre_usuario,
+       l.leida_at AS lectura_leida_at
+     FROM notificaciones n
+     LEFT JOIN notificaciones_lecturas l
+       ON l.notificacion_id = n.id AND l.leida = 1
+     LEFT JOIN usuarios_equipo u ON u.id = l.usuario_id
+     WHERE n.tipo = 'aviso'
+     ORDER BY n.creada_at DESC, l.leida_at DESC`,
   );
-  return rows.map(mapNotificacion);
-};
 
+  const avisosPorId = new Map();
+  for (const row of rows) {
+    if (!avisosPorId.has(row.id)) {
+      avisosPorId.set(row.id, { ...mapNotificacion(row), lecturas: [] });
+    }
+    if (row.lectura_usuario_id) {
+      avisosPorId.get(row.id).lecturas.push({
+        usuarioId: row.lectura_usuario_id,
+        nombreUsuario: row.lectura_nombre_usuario || row.lectura_usuario_id,
+        leidaAt: new Date(row.lectura_leida_at).toISOString(),
+      });
+    }
+  }
+
+  return [...avisosPorId.values()];
+};
 const crearProblema = async ({ usuarioId, usuarioNombre, tema, detalles }) => {
   const id = randomUUID();
   await pool.query(
@@ -209,17 +230,17 @@ const actualizarEstadoProblema = async (id, estado) => {
   return mapNotificacion(problema);
 };
 
-const marcarLeida = async (id, usuarioId, rol) => {
+const marcarLeida = async (id, usuarioId, rol, usuarioNombre) => {
   const rolPlural = obtenerVariantePluralRol(rol);
   await pool.query(
-    `INSERT INTO notificaciones_lecturas (notificacion_id, usuario_id, leida)
-     SELECT n.id, ?, 1
+    `INSERT INTO notificaciones_lecturas (notificacion_id, usuario_id, nombre_usuario, leida)
+     SELECT n.id, ?, ?, 1
      FROM notificaciones n
      WHERE n.id = ? AND n.tipo = 'aviso'
        AND (n.destinatario_id = ? OR n.destinatario_rol = 'todos'
          OR n.destinatario_rol IN (?, ?))
-     ON DUPLICATE KEY UPDATE leida = 1`,
-    [usuarioId, id, usuarioId, rol, rolPlural],
+     ON DUPLICATE KEY UPDATE nombre_usuario = VALUES(nombre_usuario), leida = 1, leida_at = CURRENT_TIMESTAMP`,
+    [usuarioId, usuarioNombre, id, usuarioId, rol, rolPlural],
   );
 };
 

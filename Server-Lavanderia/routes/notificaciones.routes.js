@@ -2,6 +2,7 @@ const { Router } = require("express");
 const {
   listarNotificaciones,
   listarAvisosEnviados,
+  listarLecturasNotificaciones,
   listarProblemas,
   listarMisProblemas,
   reportarProblema,
@@ -16,6 +17,7 @@ const {
 
 const router = Router();
 router.get("/notificaciones", listarNotificaciones);
+router.get("/notificaciones/lecturas", listarLecturasNotificaciones);
 router.get("/notificaciones/enviados", listarAvisosEnviados);
 router.get("/notificaciones/problemas", listarProblemas);
 router.get("/notificaciones/problemas/mios", listarMisProblemas);

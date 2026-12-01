@@ -204,20 +204,19 @@ const cambiarEstado = async (req, res) => {
       });
     }
 
-    if (esOperador(usuario) && estado !== "en_proceso" && estado !== "listo") {
+    if (esOperador(usuario) && !["en_proceso", "listo", "entregado"].includes(estado)) {
       return res.status(403).json({
-        error: "El operador solo puede marcar órdenes como en proceso o listo.",
+        error: "El operador solo puede marcar ordenes como en proceso, listo o entregado.",
       });
     }
 
-    if (
-      esOperador(usuario) &&
-      ordenActual.estado !== "pendiente" &&
-      ordenActual.estado !== "en_proceso"
-    ) {
+    const transicionOperadorPermitida =
+      (ordenActual.estado === "pendiente" && estado === "en_proceso") ||
+      (ordenActual.estado === "en_proceso" && estado === "listo") ||
+      (ordenActual.estado === "listo" && estado === "entregado");
+    if (esOperador(usuario) && !transicionOperadorPermitida) {
       return res.status(409).json({
-        error:
-          "Solo se pueden recibir órdenes que estén pendientes o en proceso.",
+        error: "El operador debe avanzar la orden de pendiente a en proceso, listo y entregado.",
       });
     }
 
@@ -225,7 +224,7 @@ const cambiarEstado = async (req, res) => {
     let notaRecepcion = undefined;
     let textoMovimiento = undefined;
 
-    if (esOperador(usuario) && estado === "en_proceso") {
+    if (estado === "en_proceso" && ordenActual.estado === "pendiente") {
       cantidadRecepcion = Number(cantidadPrendas);
       const cantidadOriginal = Number(ordenActual.cantidadPrendas || 0);
       if (!Number.isFinite(cantidadRecepcion) || cantidadRecepcion <= 0) {
@@ -234,9 +233,9 @@ const cambiarEstado = async (req, res) => {
         });
       }
 
-      const notaOperador =
+      const notaRecepcionTexto =
         typeof notaInterna === "string" ? notaInterna.trim() : "";
-      if (cantidadRecepcion !== cantidadOriginal && !notaOperador) {
+      if (cantidadRecepcion !== cantidadOriginal && !notaRecepcionTexto) {
         return res.status(400).json({
           error:
             "Si la cantidad recibida es diferente a la registrada, debes agregar una nota interna.",
@@ -246,7 +245,7 @@ const cambiarEstado = async (req, res) => {
       const partesNota = [
         `Recepción por operador: ${cantidadRecepcion} de ${cantidadOriginal} prendas${cantidadRecepcion !== cantidadOriginal ? " (cantidad diferente)" : ""}`,
       ];
-      if (notaOperador) partesNota.push(`Nota del operador: ${notaOperador}`);
+      if (notaRecepcionTexto) partesNota.push(notaRecepcionTexto);
       notaRecepcion = partesNota.join(" | ");
       textoMovimiento = `Recepción confirmada: ${cantidadRecepcion} de ${cantidadOriginal} prendas${cantidadRecepcion !== cantidadOriginal ? " (cantidad diferente)" : ""}`;
     }

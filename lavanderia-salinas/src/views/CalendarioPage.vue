@@ -655,8 +655,8 @@ import {
 
 const { servicios, cargarCatalogo } = useCatalogo()
 const { turno } = useTurno()
-const { esAdministrador, esOperador, rol } = useSesion()
-const puedeVerMontos = computed(() => esAdministrador.value || rol.value === 'cajero')
+const { esAdministrador, esOperador } = useSesion()
+const puedeVerMontos = computed(() => true)
 const { historialCierres, cargarHistorial } = useHistorialCierres()
 const mostrarRestaurarCerrada = computed(() => esAdministrador.value)
 
@@ -929,11 +929,7 @@ const estadosCambio = [
   { value: 'entregado' as const, label: 'Entregado', emoji: '📦' }
 ]
 
-const estadosCambioVisibles = computed(() =>
-  esOperador.value
-    ? estadosCambio.filter((estado) => estado.value === 'en_proceso' || estado.value === 'listo')
-    : estadosCambio
-)
+const estadosCambioVisibles = computed(() => estadosCambio)
 
 const estadosOrden: OrdenEstado[] = ['pendiente', 'en_proceso', 'listo', 'entregado']
 
@@ -1805,7 +1801,8 @@ const puedeCambiarEstado = (estadoActual: OrdenEstado, estadoDestino: OrdenEstad
   if (esOperador.value) {
     return (
       (estadoActual === 'pendiente' && estadoDestino === 'en_proceso') ||
-      (estadoActual === 'en_proceso' && estadoDestino === 'listo')
+      (estadoActual === 'en_proceso' && estadoDestino === 'listo') ||
+      (estadoActual === 'listo' && estadoDestino === 'entregado')
     )
   }
 
@@ -1847,7 +1844,7 @@ const solicitarCambioEstado = (idOrden: string, estadoDestino: OrdenEstado) => {
     if (esAdministrador.value) void cargarHistorial()
   }
 
-  if (esOperador.value && estadoDestino === 'en_proceso' && orden.estado === 'pendiente') {
+  if (estadoDestino === 'en_proceso' && orden.estado === 'pendiente') {
     ordenRecepcionPendienteId.value = idOrden
     cantidadRecibidaModal.value = Number(orden.cantidadPrendas || 0)
     notaRecepcionModal.value = ''
@@ -1903,8 +1900,8 @@ const confirmarRecepcionModal = async () => {
 
   try {
     const notaInterna = [
-      `Recepción por operador: ${cantidadRecibida} de ${cantidadOriginal} prendas${cantidadRecibida !== cantidadOriginal ? ' (cantidad diferente)' : ''}`,
-      notaLimpia ? `Nota del operador: ${notaLimpia}` : ''
+      `Recepción confirmada: ${cantidadRecibida} de ${cantidadOriginal} prendas${cantidadRecibida !== cantidadOriginal ? ' (cantidad diferente)' : ''}`,
+      notaLimpia ? `Nota de recepción: ${notaLimpia}` : ''
     ].filter(Boolean).join(' | ')
 
     const ordenActualizada = await cambiarEstado(orden.id, 'en_proceso', {

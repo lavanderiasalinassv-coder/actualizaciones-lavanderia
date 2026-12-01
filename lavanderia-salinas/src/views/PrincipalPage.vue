@@ -1120,7 +1120,8 @@ const irA = async (r: string) => {
   const rutasSinRestriccionDeTurno = new Set([
     '/tabs/calendario',
     '/tabs/horarios',
-    '/tabs/guia'
+    '/tabs/guia',
+    '/tabs/reportes'
   ])
 
   if (
