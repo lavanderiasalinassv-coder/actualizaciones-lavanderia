@@ -101,6 +101,16 @@
               placeholder="Buscar por cliente, teléfono o número de orden..."
             />
             <button
+              v-if="!soloDetalleId"
+              type="button"
+              class="escanear-orden-btn"
+              aria-label="Escanear cÃ³digo de barras de una orden"
+              title="Escanear orden"
+              @click="abrirEscanerOrden"
+            >
+              <ion-icon :icon="scanOutline" aria-hidden="true" />
+            </button>
+            <button
               v-if="busqueda"
               type="button"
               class="limpiar-busqueda"
@@ -544,21 +554,25 @@
                 v-if="ordenSeleccionada"
                 class="btn-icono accion-impresion"
                 type="button"
-                title="Imprimir ticket de orden"
-                aria-label="Imprimir ticket de orden"
-                @click="imprimirTicketOrden(ordenSeleccionada)"
+                :disabled="impresionEnCurso !== null"
+                :title="impresionEnCurso === 'ticket' ? 'Imprimiendo ticket…' : 'Imprimir ticket de orden'"
+                :aria-label="impresionEnCurso === 'ticket' ? 'Imprimiendo ticket' : 'Imprimir ticket de orden'"
+                @click="imprimirOrdenConBloqueo('ticket', ordenSeleccionada)"
               >
-                <ion-icon :icon="printOutline" />
+                <ion-spinner v-if="impresionEnCurso === 'ticket'" name="crescent" />
+                <ion-icon v-else :icon="printOutline" />
               </button>
               <button
                 v-if="ordenSeleccionada"
                 class="btn-icono accion-impresion"
                 type="button"
-                title="Imprimir ticket de prendas"
-                aria-label="Imprimir ticket de prendas"
-                @click="imprimirTicketPrendas(ordenSeleccionada)"
+                :disabled="impresionEnCurso !== null"
+                :title="impresionEnCurso === 'prendas' ? 'Imprimiendo etiqueta…' : 'Imprimir ticket de prendas'"
+                :aria-label="impresionEnCurso === 'prendas' ? 'Imprimiendo etiqueta' : 'Imprimir ticket de prendas'"
+                @click="imprimirOrdenConBloqueo('prendas', ordenSeleccionada)"
               >
-                <ion-icon :icon="shirtOutline" />
+                <ion-spinner v-if="impresionEnCurso === 'prendas'" name="crescent" />
+                <ion-icon v-else :icon="shirtOutline" />
               </button>
               <button
                 v-if="esAdministrador && !esOperador && !ordenCanceladaCerrada"
@@ -1719,6 +1733,33 @@
         </div>
       </div>
     </ion-modal>
+    <ion-modal :is-open="mostrarEscanerOrden" class="modal-escaner-orden" @didPresent="conectarEscanerOrden" @didDismiss="cerrarEscanerOrden">
+      <section class="escaner-orden-contenido" role="dialog" aria-labelledby="titulo-escaner-orden">
+        <header class="escaner-orden-header">
+          <div>
+            <p class="escaner-orden-eyebrow">BÃºsqueda de orden</p>
+            <h2 id="titulo-escaner-orden">Escanear cÃ³digo de barras</h2>
+            <p>Centra el cÃ³digo de la etiqueta dentro del recuadro.</p>
+          </div>
+          <button type="button" class="escaner-orden-cerrar" aria-label="Cerrar escÃ¡ner" @click="cerrarEscanerOrden">
+            <ion-icon :icon="closeOutline" aria-hidden="true" />
+          </button>
+        </header>
+        <div class="escaner-orden-camara">
+          <video ref="videoEscanerOrden" autoplay playsinline muted aria-label="CÃ¡mara para escanear el cÃ³digo de barras de la orden" />
+          <span class="escaner-orden-marco" aria-hidden="true"><span class="escaner-orden-linea" /></span>
+          <p v-if="cargandoEscanerOrden" role="status">Activando cÃ¡mara...</p>
+          <p v-else-if="errorEscanerOrden" class="escaner-orden-error" role="alert">{{ errorEscanerOrden }}</p>
+          <p v-else>Apunta al cÃ³digo de barras de la etiqueta de prendas.</p>
+        </div>
+        <footer class="escaner-orden-acciones">
+          <button v-if="errorEscanerOrden" type="button" class="escaner-orden-reintentar" :disabled="cargandoEscanerOrden" @click="conectarEscanerOrden">
+            {{ cargandoEscanerOrden ? 'Activando...' : 'Reintentar c\u00e1mara' }}
+          </button>
+          <button type="button" class="escaner-orden-cancelar" @click="cerrarEscanerOrden">Cerrar</button>
+        </footer>
+      </section>
+    </ion-modal>
     <ConfirmarVisitaLealtadModal
       :is-open="mostrarModalLealtad"
       :nombre-cliente="ordenLealtadPendiente?.nombreCliente ?? 'el cliente'"
@@ -1745,7 +1786,7 @@ const emit = defineEmits<{
 
 import AppShell from '@/components/AppShell.vue'
 import ConfirmarVisitaLealtadModal from '@/components/ConfirmarVisitaLealtadModal.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getApiBaseUrl } from '@/composables/useApiConfig'
 import { IonIcon, IonModal, IonSpinner, onIonViewWillEnter, toastController } from '@ionic/vue'
@@ -1766,7 +1807,8 @@ import { useTurno } from '@/composables/useTurno'
 import { useSesion } from '@/composables/useSesion'
 import { enviarCorreoNotificacion } from '@/composables/useCorreo'
 import { enviarFacturaOrdenPorCorreo, generarHtmlFacturaOrden, resumirCargosExtraMora } from '@/composables/Usepedido'
-import { imprimirTicketOrden, imprimirTicketPrendas } from '@/utils/documentosOrden'
+import { imprimirTicketOrden as imprimirTicketOrdenCompartido, imprimirTicketPrendas as imprimirTicketPrendasCompartido } from '@/utils/documentosOrden'
+import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
 import {
   checkmarkCircleOutline,
   closeOutline,
@@ -1792,6 +1834,7 @@ import {
   shirtOutline,
   starOutline,
   calendarOutline,
+  scanOutline,
 } from 'ionicons/icons'
 const route = useRoute()
 const router = useRouter()
@@ -1885,6 +1928,67 @@ const {
 } = useOrdenes()
 
 const busqueda = ref('')
+const mostrarEscanerOrden = ref(false)
+const cargandoEscanerOrden = ref(false)
+const errorEscanerOrden = ref('')
+const videoEscanerOrden = ref<HTMLVideoElement | null>(null)
+let controlesEscanerOrden: IScannerControls | null = null
+let procesandoEscaneoOrden = false
+
+const detenerCamaraEscanerOrden = () => {
+  controlesEscanerOrden?.stop()
+  controlesEscanerOrden = null
+  cargandoEscanerOrden.value = false
+}
+
+const abrirEscanerOrden = () => {
+  errorEscanerOrden.value = ''
+  procesandoEscaneoOrden = false
+  mostrarEscanerOrden.value = true
+}
+
+const cerrarEscanerOrden = () => {
+  mostrarEscanerOrden.value = false
+  detenerCamaraEscanerOrden()
+}
+
+const conectarEscanerOrden = async () => {
+  if (!mostrarEscanerOrden.value || cargandoEscanerOrden.value) return
+  detenerCamaraEscanerOrden()
+  errorEscanerOrden.value = ''
+  cargandoEscanerOrden.value = true
+  procesandoEscaneoOrden = false
+  await nextTick()
+  try {
+    if (!videoEscanerOrden.value || !mostrarEscanerOrden.value) return
+    const controles = await new BrowserMultiFormatReader().decodeFromVideoDevice(
+      undefined,
+      videoEscanerOrden.value,
+      (resultado) => {
+        if (!resultado || !mostrarEscanerOrden.value || procesandoEscaneoOrden) return
+        procesandoEscaneoOrden = true
+        const numeroLeido = resultado.getText().trim().replace(/^\*+|\*+$/g, '').replace(/^#\s*/, '').toLocaleUpperCase()
+        const orden = ordenes.value.find((item) => String(item.numero).trim().replace(/^\*+|\*+$/g, '').replace(/^#\s*/, '').toLocaleUpperCase() === numeroLeido)
+        if (!orden) {
+          errorEscanerOrden.value = `No se encontr\u00f3 una orden con el n\u00famero ${numeroLeido}.`
+          procesandoEscaneoOrden = false
+          return
+        }
+        cerrarEscanerOrden()
+        void abrirDetalle(orden.id)
+      }
+    )
+    if (mostrarEscanerOrden.value) controlesEscanerOrden = controles
+    else controles.stop()
+  } catch (error) {
+    errorEscanerOrden.value = error instanceof Error
+      ? `No se pudo abrir la cÃ¡mara: ${error.message}`
+      : 'No se pudo acceder a la cÃ¡mara en este dispositivo.'
+  } finally {
+    cargandoEscanerOrden.value = false
+  }
+}
+
 const estadoActivo = ref<'todos' | 'intervencion' | OrdenEstado>('todos')
 const soloConMora = ref(false)
 const mostrarModalRetrasos = ref(false)
@@ -3194,6 +3298,20 @@ const pedidosPorEstado = computed<Record<EstadoVisible, Orden[]>>(() => ({
 const ordenSeleccionada = computed(() =>
   ordenSeleccionadaId.value ? obtenerOrdenPorId(ordenSeleccionadaId.value) : null
 )
+
+const impresionEnCurso = ref<'ticket' | 'prendas' | null>(null)
+const imprimirOrdenConBloqueo = async (tipo: 'ticket' | 'prendas', orden: Orden | null) => {
+  if (!orden || impresionEnCurso.value) return
+  impresionEnCurso.value = tipo
+  try {
+    if (tipo === 'ticket') await imprimirTicketOrdenCompartido(orden)
+    else await imprimirTicketPrendasCompartido(orden)
+  } catch (error) {
+    window.alert(error instanceof Error ? error.message : 'No se pudo imprimir la orden.')
+  } finally {
+    impresionEnCurso.value = null
+  }
+}
 
 const movimientosOrdenSeleccionada = computed(() => {
   const orden = ordenSeleccionada.value
@@ -4643,6 +4761,7 @@ onIonViewWillEnter(() => {
 })
 
 onBeforeUnmount(() => {
+  detenerCamaraEscanerOrden()
   window.removeEventListener('resize', actualizarOrdenesPorPagina)
   if (limpiarSwipeTarjetaTimeout !== undefined) window.clearTimeout(limpiarSwipeTarjetaTimeout)
   if (relojTableroIntervalo !== undefined) {
@@ -4962,6 +5081,21 @@ onBeforeUnmount(() => {
 .limpiar-busqueda:hover {
   background: #dce6ed;
 }
+
+.escanear-orden-btn {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #c8e3df;
+  border-radius: 10px;
+  background: #eaf7f5;
+  color: #11766f;
+  cursor: pointer;
+}
+.escanear-orden-btn ion-icon { font-size: 1.2rem; }
+.escanear-orden-btn:hover { background: #d9f0ec; }
 
 .ordenes-filtros-seccion {
   display: flex;
@@ -5370,6 +5504,42 @@ ion-modal.modal-retrasos {
   --height: min(620px, calc(100dvh - 32px));
   --border-radius: 18px;
 }
+
+ion-modal.modal-escaner-orden {
+  --width: min(540px, calc(100vw - 28px));
+  --height: auto;
+  --border-radius: 20px;
+}
+ion-modal.modal-escaner-orden::part(content) {
+  border: 1px solid rgba(18, 58, 102, .14);
+  border-radius: 20px;
+  box-shadow: 0 24px 70px rgba(10, 31, 56, .3);
+}
+.escaner-orden-contenido {
+  display: grid;
+  gap: 16px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  padding: 20px;
+  background: #fff;
+  color: #123a66;
+}
+.escaner-orden-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.escaner-orden-header h2 { margin: 4px 0; font-size: 1.15rem; }
+.escaner-orden-header p:last-child { margin: 0; color: #687c90; font-size: .82rem; }
+.escaner-orden-eyebrow { margin: 0; color: #16817e; font-size: .68rem; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+.escaner-orden-cerrar { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 10px; background: #f0f4f7; color: #526b80; cursor: pointer; }
+.escaner-orden-camara { position: relative; display: grid; gap: 10px; }
+.escaner-orden-camara video { display: block; width: 100%; max-height: 54vh; min-height: 220px; border-radius: 14px; background: #0a1f38; object-fit: cover; }
+.escaner-orden-marco { position: absolute; top: 38%; left: 8%; width: 84%; height: 27%; overflow: hidden; border-radius: 12px; background: linear-gradient(#ff3655,#ff3655) left top/22px 3px no-repeat,linear-gradient(#ff3655,#ff3655) left top/3px 22px no-repeat,linear-gradient(#ff3655,#ff3655) right top/22px 3px no-repeat,linear-gradient(#ff3655,#ff3655) right top/3px 22px no-repeat,linear-gradient(#ff3655,#ff3655) left bottom/22px 3px no-repeat,linear-gradient(#ff3655,#ff3655) left bottom/3px 22px no-repeat,linear-gradient(#ff3655,#ff3655) right bottom/22px 3px no-repeat,linear-gradient(#ff3655,#ff3655) right bottom/3px 22px no-repeat; box-shadow: 0 0 0 999px rgba(5, 19, 35, .18),inset 0 0 22px rgba(255,54,85,.08); pointer-events: none; }
+.escaner-orden-linea { position: absolute; top: 0; left: 4px; right: 4px; height: 2px; border-radius: 50%; background: linear-gradient(90deg,transparent,#ff304f 18%,#ff304f 82%,transparent); box-shadow: 0 0 12px 2px rgba(255,48,79,.8); animation: barrer-escaner-orden 1.9s ease-in-out infinite alternate; }
+@keyframes barrer-escaner-orden { from { top: 3px; } to { top: calc(100% - 5px); } }
+.escaner-orden-camara p { margin: 0; color: #687c90; font-size: .82rem; text-align: center; }
+.escaner-orden-camara .escaner-orden-error { color: #b42318; font-weight: 750; }
+.escaner-orden-acciones { display: flex; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
+.escaner-orden-acciones button { min-height: 40px; padding: 0 14px; border: 1px solid #d5e0e8; border-radius: 10px; background: #fff; color: #35536d; font: inherit; font-weight: 750; cursor: pointer; }
+.escaner-orden-acciones .escaner-orden-reintentar { border-color: #127c75; background: #127c75; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .escaner-orden-linea { animation: none; top: 50%; } }
 
 ion-modal.modal-retrasos::part(content) {
   border: 1px solid rgba(18, 58, 102, 0.14);

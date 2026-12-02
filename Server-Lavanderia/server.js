@@ -51,6 +51,7 @@ const guiaRoutes = require("./routes/guia.routes");
 const notificacionesRoutes = require("./routes/notificaciones.routes");
 const ttsRoutes = require("./routes/tts.routes");
 const speechRoutes = require("./routes/speech.routes");
+const printBridgeRoutes = require("./routes/printBridge.routes");
 
 const FRONTEND_DIST_PATH = EMPAQUETADO
   ? path.join(RESOURCES_PATH, "backend", "frontend", "dist")
@@ -598,6 +599,7 @@ app.use("/api", guiaRoutes);
 app.use("/api", notificacionesRoutes);
 app.use("/api", ttsRoutes);
 app.use("/api", speechRoutes);
+app.use("/api/print-bridge", printBridgeRoutes);
 
 // Middleware para agregar headers CORS a todas las respuestas
 app.use((req, res, next) => {

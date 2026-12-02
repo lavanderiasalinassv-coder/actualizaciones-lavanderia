@@ -13,9 +13,64 @@ const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 const https = require("https");
+const crypto = require("crypto");
 
 let backendCargado = false;
 let ventanaPrincipal = null;
+let puenteImpresion = null;
+let temporizadorPuenteImpresion = null;
+let consultandoPuenteImpresion = false;
+let puenteRegistrado = false;
+
+function obtenerCredencialesPuenteImpresion() {
+  if (puenteImpresion) return puenteImpresion;
+  const archivo = path.join(app.getPath("userData"), "print-bridge.json");
+  try {
+    puenteImpresion = JSON.parse(fs.readFileSync(archivo, "utf8"));
+    if (puenteImpresion?.stationId && puenteImpresion?.token) return puenteImpresion;
+  } catch {}
+  puenteImpresion = {
+    stationId: crypto.randomUUID(),
+    token: crypto.randomBytes(32).toString("hex"),
+  };
+  fs.writeFileSync(archivo, JSON.stringify(puenteImpresion), { mode: 0o600 });
+  return puenteImpresion;
+}
+
+async function procesarColaImpresion() {
+  if (consultandoPuenteImpresion || !ventanaPrincipal || ventanaPrincipal.isDestroyed()) return;
+  consultandoPuenteImpresion = true;
+  const { stationId, token } = obtenerCredencialesPuenteImpresion();
+  const base = `http://127.0.0.1:${process.env.PORT || 3000}/api/print-bridge`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  try {
+    if (!puenteRegistrado) {
+      const registro = await fetch(`${base}/station/register`, { method: "POST", headers, body: JSON.stringify({ stationId, token }) });
+      if (!registro.ok) throw new Error("No se pudo registrar la estación de impresión.");
+      puenteRegistrado = true;
+    }
+    const respuesta = await fetch(`${base}/jobs/next/${encodeURIComponent(stationId)}`, { headers });
+    if (!respuesta.ok) return;
+    const { job } = await respuesta.json();
+    if (!job) return;
+    try {
+      const impresora = await ventanaPrincipal.webContents.executeJavaScript("localStorage.getItem('impresora_sistema_nombre') || ''");
+      const resultado = await ventanaPrincipal.webContents.executeJavaScript(`window.electronAPI.imprimirHtmlSilencioso(${JSON.stringify(impresora)}, ${JSON.stringify(job.html)}, ${JSON.stringify(job.paperWidthMm)})`);
+      await fetch(`${base}/jobs/${encodeURIComponent(job.id)}/complete`, { method: "POST", headers, body: JSON.stringify({ stationId, success: Boolean(resultado) }) });
+    } catch (error) {
+      await fetch(`${base}/jobs/${encodeURIComponent(job.id)}/complete`, { method: "POST", headers, body: JSON.stringify({ stationId, success: false, error: error.message }) }).catch(() => {});
+    }
+  } catch (error) {
+    console.warn("Puente de impresión: servidor local no disponible.", error.message);
+  } finally { consultandoPuenteImpresion = false; }
+}
+
+function iniciarPuenteImpresion() {
+  obtenerCredencialesPuenteImpresion();
+  if (temporizadorPuenteImpresion) clearInterval(temporizadorPuenteImpresion);
+  temporizadorPuenteImpresion = setInterval(() => void procesarColaImpresion(), 2500);
+  setTimeout(() => void procesarColaImpresion(), 1800);
+}
 
 const credencialesPorDefecto = {
   host:
@@ -191,6 +246,113 @@ ipcMain.handle("buscar-actualizaciones", async () => {
 });
 
 ipcMain.handle("obtener-version-aplicacion", () => app.getVersion());
+
+ipcMain.handle("listar-impresoras-sistema", async (event) => {
+  if (ventanaPrincipal && event.sender !== ventanaPrincipal.webContents) {
+    throw new Error("No se autorizó la solicitud de impresoras.");
+  }
+  return event.sender.getPrintersAsync();
+});
+
+ipcMain.handle("imprimir-en-impresora-sistema", async (event, deviceName, pageSize) => {
+  if (typeof deviceName !== "string") {
+    throw new Error("El nombre de la impresora no es válido.");
+  }
+  const width = Number(pageSize?.width);
+  const height = Number(pageSize?.height);
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 353 || height < 353 || width > 110000 || height > 2000000) {
+    throw new Error("El tamaño del ticket no es válido.");
+  }
+  const impresoras = await event.sender.getPrintersAsync();
+  if (deviceName && !impresoras.some((impresora) => impresora.name === deviceName)) {
+    throw new Error("La impresora seleccionada ya no está disponible.");
+  }
+  return new Promise((resolve, reject) => {
+    event.sender.print({
+      deviceName: deviceName || undefined,
+      silent: true,
+      printBackground: true,
+      margins: { marginType: "none" },
+      pageSize: { width, height },
+    }, (success, failureReason) => {
+      if (success) resolve(true);
+      else reject(new Error(failureReason || "No se pudo imprimir."));
+    });
+  });
+});
+
+ipcMain.handle("imprimir-html-silencioso", async (event, deviceName, html, anchoMm) => {
+  if (!ventanaPrincipal || event.sender !== ventanaPrincipal.webContents) {
+    throw new Error("No se autorizó la solicitud de impresión.");
+  }
+  if (typeof deviceName !== "string" || typeof html !== "string" || html.length > 5_000_000) {
+    throw new Error("Los datos del ticket no son válidos.");
+  }
+  const ancho = Number(anchoMm);
+  if (!Number.isFinite(ancho) || ancho < 35 || ancho > 110) {
+    throw new Error("El ancho del papel no es válido.");
+  }
+  const impresoras = await ventanaPrincipal.webContents.getPrintersAsync();
+  if (deviceName && !impresoras.some((impresora) => impresora.name === deviceName)) {
+    throw new Error("La impresora seleccionada ya no está disponible.");
+  }
+
+  const ventanaImpresion = new BrowserWindow({
+    show: false,
+    width: 400,
+    height: 800,
+    parent: ventanaPrincipal,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  try {
+    await ventanaImpresion.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    const medidasTicket = await ventanaImpresion.webContents.executeJavaScript(`(async()=>{
+      await Promise.all([document.fonts?.ready||Promise.resolve(),...Array.from(document.images).map(img=>img.decode?.().catch(()=>{})||Promise.resolve())]);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const estilos=document.createElement('style');
+      estilos.textContent='html,body{width:${ancho}mm!important;max-width:${ancho}mm!important;height:auto!important;min-height:0!important;overflow:visible!important}body{width:${ancho}mm!important;max-width:${ancho}mm!important;margin:0!important}.etiqueta{width:100%!important;max-width:100%!important}.contenedor-ticket,.etiqueta{height:auto!important;max-height:none!important;overflow:visible!important;break-inside:auto!important;page-break-inside:auto!important}';
+      document.head.appendChild(estilos);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const contenido=document.querySelector('.etiqueta,.contenedor-ticket');
+      const estilosBody=getComputedStyle(document.body);
+      const rellenoVertical=(parseFloat(estilosBody.paddingTop)||0)+(parseFloat(estilosBody.paddingBottom)||0);
+      if(contenido) return {alturaPx:Math.ceil(contenido.getBoundingClientRect().height+rellenoVertical),ticketNormal:contenido.matches('.contenedor-ticket'),ticketPrendas:contenido.matches('.etiqueta')};
+      const inicio=document.body.getBoundingClientRect().top+window.scrollY;
+      return {alturaPx:Math.ceil(Math.max(0,...Array.from(document.body.children).map(elemento=>elemento.getBoundingClientRect().bottom+window.scrollY-inicio))+rellenoVertical),ticketNormal:false};
+    })()`);
+    // Ticket80 suele tener un límite de hoja cercano a 12 pulgadas. Imprimir
+    // en páginas consecutivas permite que Chromium continúe el ticket largo
+    // en vez de enviar una única hoja que el controlador termina recortando.
+    // Reserva 15 mm de papel vacío al final del ticket normal, además del padding del documento.
+    // La etiqueta de prendas usa el alto real del contenido, sin avance extra.
+    const espacioFinalMicras = medidasTicket.ticketNormal ? 19000 : (medidasTicket.ticketPrendas ? 0 : 8000);
+    const altoHojaMicras = Math.ceil(Number(medidasTicket.alturaPx) * 25400 / 96) + espacioFinalMicras;
+    if (!Number.isInteger(altoHojaMicras) || altoHojaMicras < 353 || altoHojaMicras > 2_000_000) {
+      throw new Error("La altura calculada del ticket no es válida.");
+    }
+    console.info(`[impresion-ticket] ${deviceName}: ancho solicitado=${ancho}mm, contenido=${Math.ceil(Number(medidasTicket.alturaPx))}px, hoja solicitada=${(altoHojaMicras / 1000).toFixed(1)}mm (${(altoHojaMicras / 25400).toFixed(1)}in)`);
+    await ventanaImpresion.webContents.executeJavaScript(`(()=>{const estilo=document.createElement('style');estilo.textContent='@page{size:${ancho}mm ${altoHojaMicras / 1000}mm;margin:0}';document.head.appendChild(estilo)})()`);
+    return await new Promise((resolve, reject) => {
+      ventanaImpresion.webContents.print({
+        deviceName: deviceName || undefined,
+        silent: true,
+        printBackground: true,
+        margins: { marginType: "none" },
+        pageSize: { width: Math.round(ancho * 1000), height: altoHojaMicras },
+      }, (success, failureReason) => {
+        if (success) resolve(true);
+        else reject(new Error(failureReason || "No se pudo imprimir el ticket."));
+      });
+    });
+  } finally {
+    if (!ventanaImpresion.isDestroyed()) ventanaImpresion.close();
+  }
+});
+
+ipcMain.handle("obtener-datos-puente-impresion", () => {
+  const { stationId, token } = obtenerCredencialesPuenteImpresion();
+  return { stationId, token };
+});
 
 const repoGithub = {
   owner: "lavanderiasalinassv-coder",
@@ -604,10 +766,12 @@ app.whenReady().then(() => {
     iniciarBackend();
     setTimeout(() => {
       createWindow();
+      iniciarPuenteImpresion();
       configurarAutoUpdater();
     }, 800);
   } else {
     createWindow();
+    iniciarPuenteImpresion();
   }
 });
 

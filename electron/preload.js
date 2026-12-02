@@ -30,6 +30,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
   buscarActualizaciones: () => ipcRenderer.invoke("buscar-actualizaciones"),
   obtenerVersionAplicacion: () =>
     ipcRenderer.invoke("obtener-version-aplicacion"),
+  listarImpresorasSistema: () => ipcRenderer.invoke("listar-impresoras-sistema"),
+  imprimirEnImpresoraSistema: (deviceName, pageSize) =>
+    ipcRenderer.invoke("imprimir-en-impresora-sistema", deviceName, pageSize),
+  imprimirHtmlSilencioso: (deviceName, html, anchoMm) =>
+    ipcRenderer.invoke("imprimir-html-silencioso", deviceName, html, anchoMm),
+  obtenerDatosPuenteImpresion: () => ipcRenderer.invoke("obtener-datos-puente-impresion"),
   comprobarVersionPublicacion: () =>
     ipcRenderer.invoke("comprobar-version-publicacion"),
   publicarActualizacion: () => ipcRenderer.invoke("publicar-actualizacion"),

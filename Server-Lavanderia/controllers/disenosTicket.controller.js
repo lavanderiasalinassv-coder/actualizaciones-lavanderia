@@ -50,6 +50,7 @@ const guardar = async (req, res) => {
     const limitar = (diseno) => ({
       ancho: [58, 72, 80].includes(Number(diseno.ancho)) ? Number(diseno.ancho) : 80,
       tamanoFuente: Math.min(16, Math.max(8, Number(diseno.tamanoFuente) || 11)),
+      invertirImpresion: Boolean(diseno.invertirImpresion),
       ...Object.fromEntries(["mostrarLogo", "mostrarTelefono", "mostrarCorreo", "mostrarEntrega", "mostrarDetalles", "mostrarServicios", "mostrarPrecios", "mostrarPago"].filter((campo) => campo in diseno).map((campo) => [campo, Boolean(diseno[campo])])),
       ...(diseno.mostrarFirma !== undefined ? { mostrarFirma: Boolean(diseno.mostrarFirma) } : {}),
       ...(typeof diseno.textoAceptacion === "string" ? { textoAceptacion: diseno.textoAceptacion.slice(0, 300) } : {}),

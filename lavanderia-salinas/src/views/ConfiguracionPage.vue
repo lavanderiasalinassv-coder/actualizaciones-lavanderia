@@ -27,7 +27,7 @@
         <button v-if="!['cajero', 'recepcionista', 'operador'].includes(rol)" class="configuracion-opcion tema-sali" @click="irA('/tabs/impresora')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
           <span class="configuracion-opcion-icono" aria-hidden="true">🖨️</span>
-          <span class="configuracion-opcion-texto"><strong>Impresora Bluetooth</strong><small>Selecciona la impresora predeterminada para este dispositivo</small></span>
+          <span class="configuracion-opcion-texto"><strong>Impresoras</strong><small>Selecciona la impresora para tus tickets</small></span>
         </button>
         <button v-if="esAdministrador" class="configuracion-opcion tema-apariencia" @click="irA('/tabs/apariencia')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />

@@ -21,11 +21,11 @@
       <div class="exito-acciones">
         <div class="acciones-grupo">
           <span class="acciones-etiqueta">Imprimir</span>
-          <button class="action-btn accion-compacta" title="Imprimir ticket" aria-label="Imprimir ticket" @click="imprimirTicketOrden">
-            <ion-icon :icon="printOutline" /><span>Ticket</span>
+          <button class="action-btn accion-compacta" :disabled="impresionEnCurso !== null" :title="impresionEnCurso === 'ticket' ? 'Imprimiendo ticket…' : 'Imprimir ticket'" :aria-label="impresionEnCurso === 'ticket' ? 'Imprimiendo ticket' : 'Imprimir ticket'" @click="imprimirTicketOrden">
+            <ion-spinner v-if="impresionEnCurso === 'ticket'" name="crescent" /><ion-icon v-else :icon="printOutline" /><span>{{ impresionEnCurso === 'ticket' ? 'Imprimiendo…' : 'Ticket' }}</span>
           </button>
-          <button class="action-btn accion-compacta" title="Imprimir etiqueta de prendas" aria-label="Imprimir etiqueta de prendas" @click="imprimirEtiquetaPrendas">
-            <ion-icon :icon="pricetagOutline" /><span>Etiqueta</span>
+          <button class="action-btn accion-compacta" :disabled="impresionEnCurso !== null" :title="impresionEnCurso === 'prendas' ? 'Imprimiendo etiqueta…' : 'Imprimir etiqueta de prendas'" :aria-label="impresionEnCurso === 'prendas' ? 'Imprimiendo etiqueta' : 'Imprimir etiqueta de prendas'" @click="imprimirEtiquetaPrendas">
+            <ion-spinner v-if="impresionEnCurso === 'prendas'" name="crescent" /><ion-icon v-else :icon="pricetagOutline" /><span>{{ impresionEnCurso === 'prendas' ? 'Imprimiendo…' : 'Etiqueta' }}</span>
           </button>
         </div>
         <div class="acciones-grupo">
@@ -1043,7 +1043,7 @@
 </template>
 
 <script setup lang="ts">
-import { IonIcon, IonModal, IonToggle, toastController } from '@ionic/vue'
+import { IonIcon, IonModal, IonSpinner, IonToggle, toastController } from '@ionic/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
@@ -2418,12 +2418,19 @@ const construirMensajeWhatsApp = () => {
   ].filter(Boolean).join('\n')
 }
 
+const impresionEnCurso = ref<'ticket' | 'prendas' | null>(null)
 const imprimirTicketOrden = async () => {
-  if (ultimaOrdenCreada.value) await imprimirTicketOrdenCompartido(ultimaOrdenCreada.value)
+  if (impresionEnCurso.value || !ultimaOrdenCreada.value) return
+  impresionEnCurso.value = 'ticket'
+  try { await imprimirTicketOrdenCompartido(ultimaOrdenCreada.value) }
+  finally { impresionEnCurso.value = null }
 }
 
 const imprimirEtiquetaPrendas = async () => {
-  if (ultimaOrdenCreada.value) await imprimirTicketPrendasCompartido(ultimaOrdenCreada.value)
+  if (impresionEnCurso.value || !ultimaOrdenCreada.value) return
+  impresionEnCurso.value = 'prendas'
+  try { await imprimirTicketPrendasCompartido(ultimaOrdenCreada.value) }
+  finally { impresionEnCurso.value = null }
 }
 
 const navegadoresDisponibles = ref<Array<{ id: string; nombre: string; ruta: string }>>([])
