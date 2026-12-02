@@ -13,7 +13,7 @@ const POLITICAS_PREDETERMINADAS = [
 ];
 
 const DISENO_PREDETERMINADO = {
-  ticket: { ancho: 80, tamanoFuente: 12, mostrarLogo: true, logoUrl: "", mostrarTelefono: true, mostrarCorreo: true, mostrarEntrega: true, mostrarDetalles: true, mostrarServicios: true, mostrarPrecios: true, mostrarPago: true, mensajeFinal: "¡Gracias por su preferencia!", instruccion: "Presente este ticket al retirar sus prendas.", mostrarFirma: true, textoAceptacion: "Al firmar usted acepta nuestras condiciones y políticas del servicio.", mostrarPoliticas: true, politicas: POLITICAS_PREDETERMINADAS, contactoPolitica: "Dudas: lavanderiasalinassv@gmail.com · WhatsApp 2497 6699", mostrarDireccion: true, direccion: "3 calle oriente, Barrio Las Flores, Ahuachapán local número dos, situado, Ahuachapán", mostrarPromocion: false, promocionId: "", promocionNombre: "", promocionDescripcion: "", promocionTipoDescuento: "porcentaje", promocionValor: 0, promocionFechaFin: "", textoPromocion: "¡Aprovecha esta promoción en tu próxima visita!" },
+  ticket: { ancho: 80, tamanoFuente: 12, mostrarLogo: true, logoUrl: "", mostrarTelefono: true, mostrarCorreo: true, mostrarEntrega: true, mostrarDetalles: true, mostrarServicios: true, mostrarPrecios: true, mostrarPago: true, mostrarCodigoBarras: true, mensajeFinal: "¡Gracias por su preferencia!", instruccion: "Presente este ticket al retirar sus prendas.", mostrarFirma: true, textoAceptacion: "Al firmar usted acepta nuestras condiciones y políticas del servicio.", mostrarPoliticas: true, politicas: POLITICAS_PREDETERMINADAS, contactoPolitica: "Dudas: lavanderiasalinassv@gmail.com · WhatsApp 2497 6699", mostrarDireccion: true, direccion: "3 calle oriente, Barrio Las Flores, Ahuachapán local número dos, situado, Ahuachapán", mostrarPromocion: false, promocionId: "", promocionNombre: "", promocionDescripcion: "", promocionTipoDescuento: "porcentaje", promocionValor: 0, promocionFechaFin: "", textoPromocion: "¡Aprovecha esta promoción en tu próxima visita!" },
   prendas: { ancho: 58, tamanoFuente: 11, mostrarLogo: true, logoUrl: "", mostrarTelefono: true, mostrarEntrega: true, mostrarDetalles: true, mensajeFinal: "" },
 };
 
@@ -51,7 +51,7 @@ const guardar = async (req, res) => {
       ancho: [58, 72, 80].includes(Number(diseno.ancho)) ? Number(diseno.ancho) : 80,
       tamanoFuente: Math.min(16, Math.max(8, Number(diseno.tamanoFuente) || 11)),
       invertirImpresion: Boolean(diseno.invertirImpresion),
-      ...Object.fromEntries(["mostrarLogo", "mostrarTelefono", "mostrarCorreo", "mostrarEntrega", "mostrarDetalles", "mostrarServicios", "mostrarPrecios", "mostrarPago"].filter((campo) => campo in diseno).map((campo) => [campo, Boolean(diseno[campo])])),
+      ...Object.fromEntries(["mostrarLogo", "mostrarTelefono", "mostrarCorreo", "mostrarEntrega", "mostrarDetalles", "mostrarServicios", "mostrarPrecios", "mostrarPago", "mostrarCodigoBarras"].filter((campo) => campo in diseno).map((campo) => [campo, Boolean(diseno[campo])])),
       ...(diseno.mostrarFirma !== undefined ? { mostrarFirma: Boolean(diseno.mostrarFirma) } : {}),
       ...(typeof diseno.textoAceptacion === "string" ? { textoAceptacion: diseno.textoAceptacion.slice(0, 300) } : {}),
       logoUrl: typeof diseno.logoUrl === "string" ? diseno.logoUrl.slice(0, 1000) : "",
