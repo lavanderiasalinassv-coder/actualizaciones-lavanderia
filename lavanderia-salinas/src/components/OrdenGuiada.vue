@@ -733,7 +733,6 @@
                 <input v-model="pedido.moraActiva" type="checkbox" />
                 Aplicar mora por entrega tardía: $0.50 por día calendario después de 2 días de gracia desde la fecha prometida.
               </label>
-
               <div v-if="hayFaltantesStock" class="alerta-stock">
                 Hay insumos insuficientes para esta orden. Revisa los faltantes antes de continuar.
               </div>
@@ -1036,6 +1035,32 @@
             ref="tarjetaCuponRegalo"
             :promocion="cuponRegaloSeleccionado"
           />
+        </div>
+      </div>
+    </ion-modal>
+
+    <ion-modal
+      :is-open="mostrarConfirmacionImpresionCreacion"
+      class="modal-confirmacion-impresion force-light"
+      @didDismiss="cerrarConfirmacionImpresionCreacion"
+    >
+      <div class="modal-impresion-contenido">
+        <div class="modal-impresion-header">
+          <div class="modal-impresion-icono"><ion-icon :icon="printOutline" /></div>
+          <div>
+            <p class="modal-impresion-titulo">Imprimir ticket</p>
+            <p class="modal-impresion-subtitulo">
+              La orden {{ ultimaOrdenCreada?.numero ?? '' }} se creó correctamente. ¿Deseas imprimir el ticket ahora?
+            </p>
+          </div>
+        </div>
+        <div class="modal-impresion-botones">
+          <button type="button" class="modal-impresion-no" @click="cerrarConfirmacionImpresionCreacion">
+            No, continuar
+          </button>
+          <button type="button" class="modal-impresion-si" @click="confirmarImpresionCreacion">
+            Sí, imprimir
+          </button>
         </div>
       </div>
     </ion-modal>
@@ -1676,6 +1701,7 @@ const reiniciarFlujo = () => {
   pedido.direccionEntrega = ''
   pedido.fotos = []
   enviarCorreoAlCrear.value = true
+  mostrarConfirmacionImpresionCreacion.value = false
   pedido.items.splice(0, pedido.items.length)
   busqueda.value = ''
   pasoClienteActiva.value = 0
@@ -2207,6 +2233,7 @@ const quitarFoto = (index: number) => {
 const creandoOrden = ref(false)
 const subiendoComprobante = ref(false)
 const enviarCorreoAlCrear = ref(true)
+const mostrarConfirmacionImpresionCreacion = ref(false)
 
 const enviarConfirmacionCorreo = async (orden: any) => {
   if (!orden?.correo || !enviarCorreoAlCrear.value || !esAdministrador.value) return
@@ -2271,6 +2298,7 @@ const crearOrdenConCliente = async () => {
     }
 
     await completarCanjePremioLealtad(resultado?.orden?.id, tokenPremioLealtad)
+    mostrarConfirmacionImpresionCreacion.value = true
 
     // Enviar correo de forma asíncrona sin bloquear la confirmación
     enviarConfirmacionCorreo(resultado?.orden).catch(error => {
@@ -2310,6 +2338,7 @@ const continuarOrdenSinStock = async () => {
     window.alert(`No se pudo crear la orden: ${resultado.error}`)
   } else {
     await completarCanjePremioLealtad(resultado?.orden?.id, tokenPremioLealtad)
+    mostrarConfirmacionImpresionCreacion.value = true
   }
   } finally {
     creandoOrden.value = false
@@ -2419,6 +2448,20 @@ const construirMensajeWhatsApp = () => {
 }
 
 const impresionEnCurso = ref<'ticket' | 'prendas' | null>(null)
+const cerrarConfirmacionImpresionCreacion = () => {
+  mostrarConfirmacionImpresionCreacion.value = false
+}
+
+const confirmarImpresionCreacion = async () => {
+  cerrarConfirmacionImpresionCreacion()
+  try {
+    await imprimirTicketOrden()
+  } catch (error) {
+    console.error('La orden se creó, pero no se pudo imprimir el ticket:', error)
+    window.alert(error instanceof Error ? `La orden se creó, pero no se pudo imprimir el ticket: ${error.message}` : 'La orden se creó, pero no se pudo imprimir el ticket.')
+  }
+}
+
 const imprimirTicketOrden = async () => {
   if (impresionEnCurso.value || !ultimaOrdenCreada.value) return
   impresionEnCurso.value = 'ticket'
@@ -4921,6 +4964,102 @@ onMounted(() => {
 /* ============================================================
    MODALES
    ============================================================ */
+.modal-confirmacion-impresion {
+  --width: min(480px, 92vw);
+  --height: auto;
+  --border-radius: 24px;
+  --background: #ffffff;
+  --ion-background-color: #ffffff;
+  --ion-text-color: #0a1f38;
+  color-scheme: light;
+}
+
+.modal-confirmacion-impresion::part(content) {
+  height: auto;
+  border: 1px solid #e5eaf0;
+  background: #ffffff;
+  color: #0a1f38;
+  box-shadow: 0 24px 70px rgba(10, 31, 56, 0.24);
+}
+
+.modal-impresion-contenido {
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+  background: #ffffff;
+  color: #0a1f38;
+}
+
+.modal-impresion-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.modal-impresion-icono {
+  display: grid;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #bfdcf1;
+  border-radius: 16px;
+  background: #eaf6ff;
+  color: #1769aa;
+  font-size: 1.3rem;
+  place-items: center;
+}
+
+.modal-impresion-titulo,
+.modal-impresion-subtitulo {
+  margin: 0;
+}
+
+.modal-impresion-titulo {
+  color: #0a1f38;
+  font-size: 1.2rem;
+  font-weight: 850;
+}
+
+.modal-impresion-subtitulo {
+  margin-top: 5px;
+  color: #60758d;
+  line-height: 1.5;
+}
+
+.modal-impresion-botones {
+  display: flex;
+  gap: 12px;
+}
+
+.modal-impresion-botones > button {
+  flex: 1;
+  min-height: 48px;
+  border: 0;
+  border-radius: 14px;
+  font-size: 0.94rem;
+  font-weight: 800;
+}
+
+.modal-impresion-no {
+  background: #eaf2f8;
+  color: #123a66;
+}
+
+.modal-impresion-si {
+  background: linear-gradient(135deg, #123a66, #0d2b4e);
+  color: #ffffff;
+}
+
+@media (max-width: 480px) {
+  .modal-impresion-contenido {
+    padding: 20px;
+  }
+
+  .modal-impresion-botones {
+    flex-direction: column-reverse;
+  }
+}
+
 .modal-stock {
   --width: min(540px, 92vw);
   --height: auto;

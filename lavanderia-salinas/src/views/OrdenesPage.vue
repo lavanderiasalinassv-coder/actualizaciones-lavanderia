@@ -845,15 +845,44 @@
                     <p class="label">👤 Informacion del cliente</p>
                     <strong v-if="!editandoCliente">{{ ordenSeleccionada.nombreCliente }}</strong>
                   </div>
-                  <div
-                    v-if="clienteFrecuenteOrdenSeleccionada"
-                    class="cliente-lealtad-insignia"
-                    :title="`Cliente recurrente · ${clienteFrecuenteOrdenSeleccionada.totalOrdenes} órdenes`"
-                  >
-                    <ion-icon :icon="starOutline" aria-hidden="true" />
-                    <span class="cliente-lealtad-detalle">
-                      <strong>Recurrente</strong>
-                      <span>{{ clienteFrecuenteOrdenSeleccionada.totalOrdenes }} órdenes</span>
+                  <div class="cliente-indicadores">
+                    <div
+                      v-if="clienteFrecuenteOrdenSeleccionada"
+                      class="cliente-lealtad-insignia"
+                      :title="`Cliente recurrente · ${clienteFrecuenteOrdenSeleccionada.totalOrdenes} órdenes`"
+                    >
+                      <ion-icon :icon="starOutline" aria-hidden="true" />
+                      <span class="cliente-lealtad-detalle">
+                        <strong>Recurrente</strong>
+                        <span>{{ clienteFrecuenteOrdenSeleccionada.totalOrdenes }} órdenes</span>
+                      </span>
+                    </div>
+                    <a
+                      v-if="tarjetaLealtadOrdenSeleccionada"
+                      href="#"
+                      role="button"
+                      class="cliente-programa-lealtad"
+                      aria-label="Lealtad: ver visitas del cliente"
+                      title="Ver visitas del programa de lealtad"
+                      @click.prevent="mostrarModalInformacionLealtad = true"
+                      @keydown.space.prevent="mostrarModalInformacionLealtad = true"
+                    >
+                      <ion-icon :icon="giftOutline" aria-hidden="true" />
+                      <span>Lealtad</span>
+                    </a>
+                    <ion-spinner
+                      v-else-if="cargandoTarjetaLealtadOrden"
+                      class="cliente-lealtad-consultando"
+                      name="crescent"
+                      aria-label="Consultando lealtad"
+                    />
+                    <span
+                      v-else-if="errorConsultaTarjetaLealtadOrden"
+                      class="cliente-lealtad-error"
+                      role="alert"
+                      title="No se pudo consultar la tarjeta de lealtad"
+                    >
+                      Error
                     </span>
                   </div>
                 </div>
@@ -1359,6 +1388,28 @@
         </div>
       </ion-modal>
 
+      <ion-modal
+        :is-open="mostrarConfirmacionImpresionEntrega"
+        class="modal-confirmacion"
+        @didDismiss="cerrarConfirmacionImpresionEntrega"
+      >
+        <div class="modal-confirmacion-contenido force-light">
+          <div class="modal-confirmacion-header">
+            <div class="modal-confirmacion-icon"><ion-icon :icon="printOutline" /></div>
+            <div>
+              <p class="modal-confirmacion-titulo">¿Imprimir el ticket?</p>
+              <p class="modal-confirmacion-subtitulo">
+                La orden {{ ordenTicketPendiente?.numero ?? '' }} se entregó correctamente.
+              </p>
+            </div>
+          </div>
+          <div class="modal-confirmacion-botones">
+            <button class="btn-outline" type="button" @click="responderConfirmacionImpresionEntrega(false)">No, continuar</button>
+            <button class="btn-principal" type="button" @click="responderConfirmacionImpresionEntrega(true)">Sí, imprimir</button>
+          </div>
+        </div>
+      </ion-modal>
+
       <ion-modal :is-open="mostrarModalCargoExtra" class="modal-confirmacion" @didDismiss="cerrarModalCargoExtra">
         <div class="modal-confirmacion-contenido force-light">
           <div class="modal-confirmacion-header">
@@ -1770,6 +1821,36 @@
       @close="cerrarModalLealtad"
       @confirm="confirmarVisitaLealtad"
     />
+    <ion-modal
+      :is-open="mostrarModalInformacionLealtad"
+      class="modal-confirmacion modal-lealtad-detalle"
+      @didDismiss="mostrarModalInformacionLealtad = false"
+    >
+      <section class="lealtad-info-contenido force-light" role="dialog" aria-labelledby="titulo-lealtad-orden">
+        <button
+          type="button"
+          class="lealtad-info-cerrar"
+          aria-label="Cerrar información de lealtad"
+          @click="mostrarModalInformacionLealtad = false"
+        >
+          <ion-icon :icon="closeOutline" aria-hidden="true" />
+        </button>
+        <div class="lealtad-info-icono"><ion-icon :icon="giftOutline" aria-hidden="true" /></div>
+        <p class="lealtad-info-etiqueta">Programa de lealtad</p>
+        <h2 id="titulo-lealtad-orden">{{ tarjetaLealtadOrdenSeleccionada?.nombre || ordenSeleccionada?.nombreCliente }}</h2>
+        <p class="lealtad-info-descripcion">Este cliente pertenece al programa de lealtad.</p>
+        <div class="lealtad-info-visitas">
+          <strong>{{ tarjetaLealtadOrdenSeleccionada?.sellos ?? 0 }}</strong>
+          <span>visitas acumuladas</span>
+        </div>
+        <p v-if="tarjetaLealtadOrdenSeleccionada?.meta" class="lealtad-info-meta">
+          Meta: {{ tarjetaLealtadOrdenSeleccionada.meta }} visitas
+        </p>
+        <button type="button" class="lealtad-info-entendido" @click="mostrarModalInformacionLealtad = false">
+          Entendido
+        </button>
+      </section>
+    </ion-modal>
     </div>
   </component>
 </template>
@@ -1802,12 +1883,12 @@ import { combinarFechaHoraCentroamerica, fechaHoyCentroamerica, fechaISOaCentroa
 import { useCatalogo } from '@/composables/Usecatalogo'
 import { useClientes } from '@/composables/useClientes'
 import { useHistorialCierres } from '@/composables/useHistorialCierres'
-import { buscarTarjetaLealtadPorTelefono, registrarVisitaLealtad } from '@/composables/useLealtad'
+import { buscarTarjetaLealtadPorTelefono, registrarVisitaLealtad, type TarjetaLealtad } from '@/composables/useLealtad'
 import { useTurno } from '@/composables/useTurno'
 import { useSesion } from '@/composables/useSesion'
 import { enviarCorreoNotificacion } from '@/composables/useCorreo'
 import { enviarFacturaOrdenPorCorreo, generarHtmlFacturaOrden, resumirCargosExtraMora } from '@/composables/Usepedido'
-import { imprimirTicketOrden as imprimirTicketOrdenCompartido, imprimirTicketPrendas as imprimirTicketPrendasCompartido } from '@/utils/documentosOrden'
+import { disenoTicketEntregado, imprimirTicketOrden as imprimirTicketOrdenCompartido, imprimirTicketPrendas as imprimirTicketPrendasCompartido } from '@/utils/documentosOrden'
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
 import {
   checkmarkCircleOutline,
@@ -1830,6 +1911,7 @@ import {
   banOutline,
   warningOutline,
   helpCircleOutline,
+  giftOutline,
   printOutline,
   shirtOutline,
   starOutline,
@@ -2199,6 +2281,7 @@ const avanzandoConfirmacionPagoEntrega = ref(false)
 const mostrarConfirmacionEstado = ref(false)
 const mostrarModalLealtad = ref(false)
 const ordenLealtadPendiente = ref<Orden | null>(null)
+const tokenTarjetaLealtadPendiente = ref('')
 const procesandoVisitaLealtad = ref(false)
 const errorVisitaLealtad = ref('')
 const resultadoVisitaLealtad = ref<{ nombre: string; sellos: number; meta: number; premioDisponible: boolean } | null>(null)
@@ -2689,6 +2772,8 @@ const enviarNotificacionCambioEstado = ref(true)
 const registrarAnticipoAntiguo = ref(false)
 const turnoIdAnticipoAntiguo = ref('')
 const registrarEntregaAntigua = ref(false)
+const mostrarConfirmacionImpresionEntrega = ref(false)
+const ordenTicketPendiente = ref<Orden | null>(null)
 const turnoIdEntregaAntigua = ref('')
 const fechaCreacionBorrador = ref('')
 const fechaEntregaBorrador = ref('')
@@ -3300,11 +3385,11 @@ const ordenSeleccionada = computed(() =>
 )
 
 const impresionEnCurso = ref<'ticket' | 'prendas' | null>(null)
-const imprimirOrdenConBloqueo = async (tipo: 'ticket' | 'prendas', orden: Orden | null) => {
+const imprimirOrdenConBloqueo = async (tipo: 'ticket' | 'prendas', orden: Orden | null, disenoPersonalizado?: typeof disenoTicketEntregado) => {
   if (!orden || impresionEnCurso.value) return
   impresionEnCurso.value = tipo
   try {
-    if (tipo === 'ticket') await imprimirTicketOrdenCompartido(orden)
+    if (tipo === 'ticket') await imprimirTicketOrdenCompartido(orden, disenoPersonalizado)
     else await imprimirTicketPrendasCompartido(orden)
   } catch (error) {
     window.alert(error instanceof Error ? error.message : 'No se pudo imprimir la orden.')
@@ -3361,6 +3446,12 @@ const clienteFrecuenteOrdenSeleccionada = computed(() => {
   )
   return cliente?.esRecurrente ? cliente : null
 })
+
+const tarjetaLealtadOrdenSeleccionada = ref<TarjetaLealtad | null>(null)
+const mostrarModalInformacionLealtad = ref(false)
+const cargandoTarjetaLealtadOrden = ref(false)
+const errorConsultaTarjetaLealtadOrden = ref('')
+let solicitudTarjetaLealtadOrden = 0
 
 const anticiposDelTurnoEntrega = computed(() => {
   const orden = ordenSeleccionada.value
@@ -3683,6 +3774,40 @@ watch(() => ordenSeleccionada.value?.id, (id) => {
 watch([ordenSeleccionada, () => turno.abierto], ([orden]) => {
   if (!orden) cerrarModalRecepcion()
 })
+
+watch(
+  () => {
+    const orden = ordenSeleccionada.value
+    return orden ? `${orden.id}|${orden.codigoPais || '+503'}${orden.telefono || ''}` : ''
+  },
+  async () => {
+    const solicitud = ++solicitudTarjetaLealtadOrden
+    const orden = ordenSeleccionada.value
+    tarjetaLealtadOrdenSeleccionada.value = null
+    mostrarModalInformacionLealtad.value = false
+    cargandoTarjetaLealtadOrden.value = false
+    errorConsultaTarjetaLealtadOrden.value = ''
+
+    if (!orden) return
+    const telefono = `${orden.codigoPais || '+503'}${orden.telefono || ''}`
+    const digitosTelefono = telefono.replace(/\D/g, '')
+    if (digitosTelefono.length < 7 || digitosTelefono.length > 20) return
+
+    cargandoTarjetaLealtadOrden.value = true
+    try {
+      const tarjeta = await buscarTarjetaLealtadPorTelefono(telefono)
+      if (solicitud === solicitudTarjetaLealtadOrden) tarjetaLealtadOrdenSeleccionada.value = tarjeta
+    } catch (error) {
+      if (solicitud === solicitudTarjetaLealtadOrden) {
+        errorConsultaTarjetaLealtadOrden.value = 'No se pudo consultar la tarjeta de lealtad.'
+        console.error('No se pudo consultar la tarjeta de lealtad del cliente:', error)
+      }
+    } finally {
+      if (solicitud === solicitudTarjetaLealtadOrden) cargandoTarjetaLealtadOrden.value = false
+    }
+  },
+  { immediate: true }
+)
 
 const cerrarDetalle = () => {
   ordenSeleccionadaId.value = ''
@@ -4641,10 +4766,33 @@ const confirmarCambioEstado = async () => {
     }
     cancelarCambioEstado()
     if (estado === 'entregado' && !reasignandoEntregaExistente) {
-      ordenLealtadPendiente.value = ordenActualizada
-      errorVisitaLealtad.value = ''
-      resultadoVisitaLealtad.value = null
-      mostrarModalLealtad.value = true
+      const telefono = `${ordenActualizada.codigoPais || '+503'}${ordenActualizada.telefono || ''}`
+      const digitosTelefono = telefono.replace(/\D/g, '')
+      if (digitosTelefono.length >= 7 && digitosTelefono.length <= 20) {
+        try {
+          const tarjeta = await buscarTarjetaLealtadPorTelefono(telefono)
+          if (tarjeta?.token) {
+            ordenLealtadPendiente.value = ordenActualizada
+            tokenTarjetaLealtadPendiente.value = tarjeta.token
+            errorVisitaLealtad.value = ''
+            resultadoVisitaLealtad.value = null
+            mostrarModalLealtad.value = true
+          }
+        } catch (error) {
+          window.alert(
+            `La orden fue entregada, pero no se pudo verificar la tarjeta de lealtad: ${error instanceof Error ? error.message : 'inténtalo de nuevo.'}`
+          )
+        }
+      }
+    }
+    if (estado === 'entregado') {
+      ordenTicketPendiente.value = {
+        ...ordenActualizada,
+        estado: 'entregado',
+        estadoPago: 'pagado',
+        montoRecibido: Number(orden.total)
+      }
+      if (!mostrarModalLealtad.value) mostrarConfirmacionImpresionEntrega.value = true
     }
   } catch (error) {
     window.alert(
@@ -4660,9 +4808,22 @@ const confirmarCambioEstado = async () => {
 const cerrarModalLealtad = () => {
   mostrarModalLealtad.value = false
   ordenLealtadPendiente.value = null
+  tokenTarjetaLealtadPendiente.value = ''
   procesandoVisitaLealtad.value = false
   errorVisitaLealtad.value = ''
   resultadoVisitaLealtad.value = null
+  if (ordenTicketPendiente.value) mostrarConfirmacionImpresionEntrega.value = true
+}
+
+const cerrarConfirmacionImpresionEntrega = () => {
+  mostrarConfirmacionImpresionEntrega.value = false
+  ordenTicketPendiente.value = null
+}
+
+const responderConfirmacionImpresionEntrega = async (imprimir: boolean) => {
+  const orden = ordenTicketPendiente.value
+  cerrarConfirmacionImpresionEntrega()
+  if (imprimir) await imprimirOrdenConBloqueo('ticket', orden, disenoTicketEntregado)
 }
 
 const confirmarVisitaLealtad = async () => {
@@ -4671,10 +4832,8 @@ const confirmarVisitaLealtad = async () => {
   procesandoVisitaLealtad.value = true
   errorVisitaLealtad.value = ''
   try {
-    const telefono = `${orden.codigoPais || '+503'}${orden.telefono || ''}`
-    const tarjeta = await buscarTarjetaLealtadPorTelefono(telefono)
-    if (!tarjeta?.token) throw new Error('No se encontró una tarjeta de lealtad asociada a este teléfono.')
-    const actualizada = await registrarVisitaLealtad(tarjeta.token, orden.id)
+    if (!tokenTarjetaLealtadPendiente.value) throw new Error('No se encontró una tarjeta de lealtad asociada a esta orden.')
+    const actualizada = await registrarVisitaLealtad(tokenTarjetaLealtadPendiente.value, orden.id)
     resultadoVisitaLealtad.value = {
       nombre: actualizada.nombre || orden.nombreCliente,
       sellos: actualizada.sellos,
@@ -6498,26 +6657,34 @@ ion-modal.modal-retrasos::part(content) {
   color: #0a1f38;
 }
 
+.cliente-indicadores {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 68%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
 .cliente-lealtad-insignia {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 8px;
-  max-width: 56%;
-  padding: 7px 10px;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 6px;
   border: 1px solid #d6b85d;
-  border-radius: 12px;
-  color: #805f0b;
+  border-radius: 9px;
   background: linear-gradient(135deg, #fff9df, #f4e6ad);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 3px 9px rgba(138, 101, 0, 0.16);
+  color: #805f0b;
 }
 
 .cliente-lealtad-insignia > ion-icon {
   flex: 0 0 auto;
   color: #c08c12;
-  font-size: 1.15rem;
+  font-size: 0.9rem;
 }
 
 .cliente-lealtad-detalle {
@@ -6529,28 +6696,188 @@ ion-modal.modal-retrasos::part(content) {
 
 .cliente-lealtad-detalle strong {
   color: #765607;
-  font-size: 0.67rem;
+  font-size: 0.61rem;
   font-weight: 900;
-  letter-spacing: 0.04em;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 .cliente-lealtad-detalle span {
   color: #806f41;
-  font-size: 0.65rem;
+  font-size: 0.56rem;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.1;
+}
+
+.cliente-programa-lealtad {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border: 1px solid #bfdbfe;
+  border-radius: 9px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cliente-programa-lealtad ion-icon {
+  color: #2563eb;
+  font-size: 0.9rem;
+}
+
+.cliente-programa-lealtad:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.cliente-lealtad-consultando {
+  width: 16px;
+  height: 16px;
+  color: #805f0b;
+}
+
+.cliente-lealtad-error {
+  padding: 3px 5px;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.62rem;
+  font-weight: 700;
 }
 
 @media (max-width: 560px) {
+  .cliente-indicadores {
+    max-width: 70%;
+    gap: 3px;
+  }
+
   .cliente-lealtad-insignia {
-    max-width: 52%;
-    padding: 6px 8px;
+    gap: 4px;
+    padding: 3px 4px;
+  }
+
+  .cliente-lealtad-detalle strong {
+    font-size: 0.56rem;
   }
 
   .cliente-lealtad-detalle span {
-    font-size: 0.6rem;
+    font-size: 0.52rem;
   }
+
+  .cliente-programa-lealtad {
+    padding: 4px 6px;
+    font-size: 0.62rem;
+  }
+}
+
+.modal-lealtad-detalle {
+  --width: min(410px, calc(100% - 32px));
+  --height: auto;
+  --border-radius: 24px;
+}
+
+.modal-lealtad-detalle::part(content) {
+  height: auto;
+  max-height: 90vh;
+  align-self: center;
+  border-radius: 24px;
+}
+
+.lealtad-info-contenido {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 30px 24px 24px;
+  border-radius: 24px;
+  background: #ffffff;
+  color: #0f172a;
+  text-align: center;
+}
+
+.lealtad-info-cerrar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.lealtad-info-icono {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border-radius: 18px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 1.8rem;
+}
+
+.lealtad-info-etiqueta {
+  margin: 0;
+  color: #2563eb;
+  font-size: 0.74rem;
+  font-weight: 850;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.lealtad-info-contenido h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 1.2rem;
+}
+
+.lealtad-info-descripcion,
+.lealtad-info-meta {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.88rem;
+}
+
+.lealtad-info-visitas {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 4px;
+  color: #1d4ed8;
+}
+
+.lealtad-info-visitas strong {
+  font-size: 2.2rem;
+  line-height: 1;
+}
+
+.lealtad-info-visitas span {
+  color: #475569;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.lealtad-info-entendido {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 800;
+  cursor: pointer;
 }
 
 .cliente-box span {

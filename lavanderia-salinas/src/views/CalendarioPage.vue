@@ -367,6 +367,28 @@
         </div>
       </ion-modal>
 
+      <ion-modal
+        :is-open="mostrarConfirmacionImpresionEntrega"
+        class="modal-confirmacion"
+        @didDismiss="cerrarConfirmacionImpresionEntrega"
+      >
+        <div class="modal-confirmacion-contenido force-light">
+          <div class="modal-confirmacion-header">
+            <div class="modal-confirmacion-icon"><ion-icon :icon="printOutline" /></div>
+            <div>
+              <p class="modal-confirmacion-titulo">¿Imprimir el ticket?</p>
+              <p class="modal-confirmacion-subtitulo">
+                La orden {{ ordenTicketPendiente?.numero ?? '' }} se entregó correctamente.
+              </p>
+            </div>
+          </div>
+          <div class="modal-confirmacion-botones">
+            <button class="btn-outline" type="button" @click="responderConfirmacionImpresionEntrega(false)">No, continuar</button>
+            <button class="btn-principal" type="button" @click="responderConfirmacionImpresionEntrega(true)">Sí, imprimir</button>
+          </div>
+        </div>
+      </ion-modal>
+
       <ion-modal :is-open="mostrarModalCargoExtra" class="modal-confirmacion" @didDismiss="cerrarModalCargoExtra">
         <div class="modal-confirmacion-contenido force-light">
           <div class="modal-confirmacion-header">
@@ -631,6 +653,7 @@ import { useTurno } from '@/composables/useTurno'
 import { useSesion } from '@/composables/useSesion'
 import { enviarCorreoNotificacion } from '@/composables/useCorreo'
 import { enviarFacturaOrdenPorCorreo, generarHtmlFacturaOrden } from '@/composables/Usepedido'
+import { disenoTicketEntregado, imprimirTicketOrden } from '@/utils/documentosOrden'
 import {
   checkmarkCircleOutline,
   closeOutline,
@@ -638,6 +661,7 @@ import {
   saveOutline,
   mailOutline,
   receiptOutline,
+  printOutline,
   warningOutline,
   searchOutline,
   cardOutline,
@@ -936,6 +960,8 @@ const estadosOrden: OrdenEstado[] = ['pendiente', 'en_proceso', 'listo', 'entreg
 const mostrarConfirmacionEstado = ref(false)
 const ordenCambioPendienteId = ref('')
 const estadoObjetivoCambio = ref<OrdenEstado | ''>('')
+const mostrarConfirmacionImpresionEntrega = ref(false)
+const ordenTicketPendiente = ref<Orden | null>(null)
 const mostrarModalRecepcion = ref(false)
 const ordenRecepcionPendienteId = ref('')
 const cantidadRecibidaModal = ref(0)
@@ -2062,10 +2088,36 @@ const confirmarCambioEstado = async () => {
       void enviarNotificacionEstado(orden, estado, estado === 'entregado' ? ordenActualizada.entregadoAt ?? ordenActualizada.updatedAt : undefined)
     }
     cancelarCambioEstado()
+    if (estado === 'entregado') {
+      ordenTicketPendiente.value = {
+        ...ordenActualizada,
+        estado: 'entregado',
+        estadoPago: 'pagado',
+        montoRecibido: Number(orden.total)
+      }
+      mostrarConfirmacionImpresionEntrega.value = true
+    }
   } catch (error) {
     window.alert(error instanceof Error ? error.message : 'No se pudo actualizar el estado de la orden.')
   } finally {
     peticionOrdenEnCurso.value = false
+  }
+}
+
+const cerrarConfirmacionImpresionEntrega = () => {
+  mostrarConfirmacionImpresionEntrega.value = false
+  ordenTicketPendiente.value = null
+}
+
+const responderConfirmacionImpresionEntrega = async (imprimir: boolean) => {
+  const orden = ordenTicketPendiente.value
+  cerrarConfirmacionImpresionEntrega()
+  if (!imprimir || !orden) return
+  try {
+    await imprimirTicketOrden(orden, disenoTicketEntregado)
+  } catch (error) {
+    console.error('La orden se entregó, pero no se pudo imprimir el ticket:', error)
+    window.alert(error instanceof Error ? `La orden se entregó, pero no se pudo imprimir el ticket: ${error.message}` : 'La orden se entregó, pero no se pudo imprimir el ticket.')
   }
 }
 
