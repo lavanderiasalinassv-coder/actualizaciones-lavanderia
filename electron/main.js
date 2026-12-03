@@ -316,7 +316,14 @@ ipcMain.handle("imprimir-html-silencioso", async (event, deviceName, html, ancho
       const contenido=document.querySelector('.etiqueta,.contenedor-ticket');
       const estilosBody=getComputedStyle(document.body);
       const rellenoVertical=(parseFloat(estilosBody.paddingTop)||0)+(parseFloat(estilosBody.paddingBottom)||0);
-      if(contenido) return {alturaPx:Math.ceil(contenido.getBoundingClientRect().height+rellenoVertical),ticketNormal:contenido.matches('.contenedor-ticket'),ticketPrendas:contenido.matches('.etiqueta')};
+      if(contenido){
+        const caja=contenido.getBoundingClientRect();
+        const inicio=caja.top+window.scrollY;
+        const pie=contenido.querySelector('footer');
+        const abajoPie=pie?pie.getBoundingClientRect().bottom+window.scrollY:inicio;
+        const abajo=Math.max(inicio+caja.height,inicio+contenido.scrollHeight,abajoPie);
+        return {alturaPx:Math.ceil(abajo-inicio+rellenoVertical),ticketNormal:contenido.matches('.contenedor-ticket'),ticketPrendas:contenido.matches('.etiqueta')};
+      }
       const inicio=document.body.getBoundingClientRect().top+window.scrollY;
       return {alturaPx:Math.ceil(Math.max(0,...Array.from(document.body.children).map(elemento=>elemento.getBoundingClientRect().bottom+window.scrollY-inicio))+rellenoVertical),ticketNormal:false};
     })()`);
@@ -331,7 +338,7 @@ ipcMain.handle("imprimir-html-silencioso", async (event, deviceName, html, ancho
       throw new Error("La altura calculada del ticket no es válida.");
     }
     console.info(`[impresion-ticket] ${deviceName}: ancho solicitado=${ancho}mm, contenido=${Math.ceil(Number(medidasTicket.alturaPx))}px, hoja solicitada=${(altoHojaMicras / 1000).toFixed(1)}mm (${(altoHojaMicras / 25400).toFixed(1)}in)`);
-    await ventanaImpresion.webContents.executeJavaScript(`(()=>{const estilo=document.createElement('style');estilo.textContent='@page{size:${ancho}mm ${altoHojaMicras / 1000}mm;margin:0}';document.head.appendChild(estilo)})()`);
+    await ventanaImpresion.webContents.executeJavaScript(`(async()=>{const estilo=document.createElement('style');estilo.textContent='@page{size:${ancho}mm ${altoHojaMicras / 1000}mm;margin:0}';document.head.appendChild(estilo);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})()`);
     return await new Promise((resolve, reject) => {
       ventanaImpresion.webContents.print({
         deviceName: deviceName || undefined,
