@@ -531,7 +531,7 @@ const restaurar = async (req, res) => {
 
 const eliminar = async (req, res) => {
   try {
-    await eliminarOrden(req.params.id, obtenerUsuarioAuditoria(req));
+    await eliminarOrden(req.params.id);
     res.status(204).send();
   } catch (error) {
     manejarError(res, error);

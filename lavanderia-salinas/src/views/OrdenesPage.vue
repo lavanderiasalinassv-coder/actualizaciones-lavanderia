@@ -2016,6 +2016,80 @@ const errorEscanerOrden = ref('')
 const videoEscanerOrden = ref<HTMLVideoElement | null>(null)
 let controlesEscanerOrden: IScannerControls | null = null
 let procesandoEscaneoOrden = false
+let contextoSonidoEscanerOrden: AudioContext | null = null
+
+const obtenerContextoSonidoEscanerOrden = () => {
+  if (typeof window === 'undefined' || typeof window.AudioContext === 'undefined') return null
+  try {
+    contextoSonidoEscanerOrden ??= new window.AudioContext()
+    return contextoSonidoEscanerOrden
+  } catch (error) {
+    console.warn('No se pudo preparar el sonido del lector de órdenes:', error)
+    return null
+  }
+}
+
+const prepararSonidoEscanerOrden = () => {
+  const contexto = obtenerContextoSonidoEscanerOrden()
+  if (contexto?.state === 'suspended') {
+    void contexto.resume().catch((error: unknown) => {
+      console.warn('No se pudo activar el sonido del lector de órdenes:', error)
+    })
+  }
+}
+
+const reproducirSonidoEscanerOrden = (tipo: 'exito' | 'error') => {
+  const contexto = obtenerContextoSonidoEscanerOrden()
+  if (!contexto) return
+
+  const reproducir = () => {
+    try {
+      const inicio = contexto.currentTime
+      const emitirTono = (
+        retraso: number,
+        duracion: number,
+        frecuenciaInicial: number,
+        frecuenciaFinal: number,
+        forma: OscillatorType,
+        volumenMaximo: number,
+      ) => {
+        const momento = inicio + retraso
+        const oscilador = contexto.createOscillator()
+        const volumen = contexto.createGain()
+        oscilador.type = forma
+        oscilador.frequency.setValueAtTime(frecuenciaInicial, momento)
+        if (frecuenciaInicial !== frecuenciaFinal) {
+          oscilador.frequency.exponentialRampToValueAtTime(frecuenciaFinal, momento + duracion * 0.8)
+        }
+        volumen.gain.setValueAtTime(0.0001, momento)
+        volumen.gain.exponentialRampToValueAtTime(volumenMaximo, momento + 0.012)
+        volumen.gain.exponentialRampToValueAtTime(0.0001, momento + duracion)
+        oscilador.connect(volumen)
+        volumen.connect(contexto.destination)
+        oscilador.start(momento)
+        oscilador.stop(momento + duracion)
+      }
+
+      if (tipo === 'exito') {
+        emitirTono(0, 0.3, 1950, 1950, 'sine', 0.1)
+      } else {
+        emitirTono(0, 0.16, 320, 190, 'square', 0.055)
+        emitirTono(0.22, 0.16, 250, 150, 'square', 0.055)
+      }
+    } catch (error) {
+      console.warn('No se pudo reproducir el sonido del lector de órdenes:', error)
+    }
+  }
+
+  if (contexto.state === 'suspended') {
+    void contexto.resume().then(reproducir).catch((error: unknown) => {
+      console.warn('No se pudo activar el sonido del lector de órdenes:', error)
+    })
+    return
+  }
+
+  reproducir()
+}
 
 const detenerCamaraEscanerOrden = () => {
   controlesEscanerOrden?.stop()
@@ -2026,6 +2100,7 @@ const detenerCamaraEscanerOrden = () => {
 const abrirEscanerOrden = () => {
   errorEscanerOrden.value = ''
   procesandoEscaneoOrden = false
+  prepararSonidoEscanerOrden()
   mostrarEscanerOrden.value = true
 }
 
@@ -2052,10 +2127,13 @@ const conectarEscanerOrden = async () => {
         const numeroLeido = resultado.getText().trim().replace(/^\*+|\*+$/g, '').replace(/^#\s*/, '').toLocaleUpperCase()
         const orden = ordenes.value.find((item) => String(item.numero).trim().replace(/^\*+|\*+$/g, '').replace(/^#\s*/, '').toLocaleUpperCase() === numeroLeido)
         if (!orden) {
-          errorEscanerOrden.value = `No se encontr\u00f3 una orden con el n\u00famero ${numeroLeido}.`
+          const mensajeError = `No se encontr\u00f3 una orden con el n\u00famero ${numeroLeido}.`
+          if (errorEscanerOrden.value !== mensajeError) reproducirSonidoEscanerOrden('error')
+          errorEscanerOrden.value = mensajeError
           procesandoEscaneoOrden = false
           return
         }
+        reproducirSonidoEscanerOrden('exito')
         cerrarEscanerOrden()
         void abrirDetalle(orden.id)
       }
@@ -2066,6 +2144,7 @@ const conectarEscanerOrden = async () => {
     errorEscanerOrden.value = error instanceof Error
       ? `No se pudo abrir la cÃ¡mara: ${error.message}`
       : 'No se pudo acceder a la cÃ¡mara en este dispositivo.'
+    reproducirSonidoEscanerOrden('error')
   } finally {
     cargandoEscanerOrden.value = false
   }

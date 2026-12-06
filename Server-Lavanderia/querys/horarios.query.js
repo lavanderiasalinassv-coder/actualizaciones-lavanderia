@@ -142,9 +142,89 @@ const obtenerEstado = async () => {
   throw new Error("No se pudo cargar el estado de horarios.");
 };
 
+const cerrarAsistenciasFueraHorario = async (ahora = new Date()) => {
+  const conexion = await pool.getConnection();
+  let cerradas = 0;
+  try {
+    await conexion.beginTransaction();
+    const [filas] = await conexion.query(
+      `SELECT r.id, r.fecha, r.hora_entrada, r.segmentos,
+              t.hora_fin, t.horas_extra, t.libre
+       FROM horarios_registros r
+       INNER JOIN horarios_turnos t
+         ON t.empleado_id = r.empleado_id AND t.fecha = r.fecha
+       WHERE r.hora_salida IS NULL
+         AND t.horas_extra = 0
+         AND t.libre = 0
+       FOR UPDATE`,
+    );
+
+    for (const fila of filas) {
+      const fecha = soloFecha(fila.fecha);
+      const horaFin = String(fila.hora_fin ?? "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha ?? "") || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(horaFin)) {
+        continue;
+      }
+
+      const finTurno = new Date(`${fecha}T${horaFin}:00-06:00`);
+      if (ahora.getTime() <= finTurno.getTime() + 60_000) continue;
+
+      const segmentos = parsearJSON(fila.segmentos, []);
+      const segmentosNormalizados = Array.isArray(segmentos) ? segmentos : [];
+      const inicioLegado = fila.hora_entrada
+        ? new Date(fila.hora_entrada).toISOString()
+        : null;
+      const tramos = segmentosNormalizados.length
+        ? segmentosNormalizados
+        : inicioLegado
+          ? [{ inicio: inicioLegado, fin: null }]
+          : [];
+      const indiceAbierto = tramos.findLastIndex
+        ? tramos.findLastIndex((segmento) => !segmento?.fin)
+        : (() => {
+            for (let indice = tramos.length - 1; indice >= 0; indice -= 1) {
+              if (!tramos[indice]?.fin) return indice;
+            }
+            return -1;
+          })();
+      if (indiceAbierto < 0 || !tramos[indiceAbierto]?.inicio) continue;
+
+      const inicioTramo = new Date(tramos[indiceAbierto].inicio);
+      if (Number.isNaN(inicioTramo.getTime())) continue;
+
+      const horaCierre = new Date(
+        Math.max(finTurno.getTime(), inicioTramo.getTime()),
+      );
+      tramos[indiceAbierto].fin = horaCierre.toISOString();
+      await conexion.query(
+        `UPDATE horarios_registros
+         SET hora_salida = ?, salida_automatica = 1, segmentos = ?
+         WHERE id = ? AND hora_salida IS NULL`,
+        [horaCierre, JSON.stringify(tramos), fila.id],
+      );
+      cerradas += 1;
+    }
+
+    await conexion.commit();
+    return cerradas;
+  } catch (error) {
+    await conexion.rollback();
+    throw error;
+  } finally {
+    conexion.release();
+  }
+};
+
 /* ───────────────── Reemplazo total por recurso ─────────────────
    Mismo patrón que localStorage: cada guardado sustituye TODO el
    arreglo. Se usa transacción para no dejar datos a medias. */
+
+const insertarEnLotes = async (conexion, consulta, filas) => {
+  const tamanoLote = 100;
+  for (let indice = 0; indice < filas.length; indice += tamanoLote) {
+    await conexion.query(consulta, [filas.slice(indice, indice + tamanoLote)]);
+  }
+};
 
 const reemplazarRegistros = async (registros) => {
   const conexion = await pool.getConnection();
@@ -152,27 +232,26 @@ const reemplazarRegistros = async (registros) => {
     await conexion.beginTransaction();
     await conexion.query("DELETE FROM horarios_registros");
 
-    for (const r of registros) {
-      await conexion.query(
-        `INSERT INTO horarios_registros
-          (id, empleado_id, fecha, hora_entrada, hora_salida, pagado, horas_ajustadas, salida_automatica, segmentos)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          r.id ?? randomUUID(),
-          r.empleadoId,
-          r.fecha,
-          r.horaEntrada ? new Date(r.horaEntrada) : null,
-          r.horaSalida ? new Date(r.horaSalida) : null,
-          r.pagado ? 1 : 0,
-          typeof r.horasAjustadas === "number" &&
-          Number.isFinite(r.horasAjustadas)
-            ? Math.max(0, r.horasAjustadas)
-            : null,
-          r.salidaAutomatica ? 1 : 0,
-          JSON.stringify(r.segmentos ?? []),
-        ],
-      );
-    }
+    await insertarEnLotes(
+      conexion,
+      `INSERT INTO horarios_registros
+        (id, empleado_id, fecha, hora_entrada, hora_salida, pagado, horas_ajustadas, salida_automatica, segmentos)
+       VALUES ?`,
+      registros.map((r) => [
+        r.id ?? randomUUID(),
+        r.empleadoId,
+        r.fecha,
+        r.horaEntrada ? new Date(r.horaEntrada) : null,
+        r.horaSalida ? new Date(r.horaSalida) : null,
+        r.pagado ? 1 : 0,
+        typeof r.horasAjustadas === "number" &&
+        Number.isFinite(r.horasAjustadas)
+          ? Math.max(0, r.horasAjustadas)
+          : null,
+        r.salidaAutomatica ? 1 : 0,
+        JSON.stringify(r.segmentos ?? []),
+      ]),
+    );
 
     await conexion.commit();
   } catch (error) {
@@ -268,26 +347,25 @@ const reemplazarNotificaciones = async (notificaciones) => {
     await conexion.beginTransaction();
     await conexion.query("DELETE FROM horarios_notificaciones");
 
-    for (const n of notificaciones) {
-      await conexion.query(
-        `INSERT INTO horarios_notificaciones
-          (id, destinatario, empleado_id, empleado_nombre, tipo, fecha, hora, mensaje, minutos, leida, creada_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          n.id ?? randomUUID(),
-          n.destinatario,
-          n.empleadoId,
-          n.empleadoNombre,
-          n.tipo,
-          n.fecha,
-          n.hora,
-          n.mensaje,
-          n.minutos ?? null,
-          n.leida ? 1 : 0,
-          new Date(n.creadaAt),
-        ],
-      );
-    }
+    await insertarEnLotes(
+      conexion,
+      `INSERT INTO horarios_notificaciones
+        (id, destinatario, empleado_id, empleado_nombre, tipo, fecha, hora, mensaje, minutos, leida, creada_at)
+       VALUES ?`,
+      notificaciones.map((n) => [
+        n.id ?? randomUUID(),
+        n.destinatario,
+        n.empleadoId,
+        n.empleadoNombre,
+        n.tipo,
+        n.fecha,
+        n.hora,
+        n.mensaje,
+        n.minutos ?? null,
+        n.leida ? 1 : 0,
+        new Date(n.creadaAt),
+      ]),
+    );
 
     await conexion.commit();
   } catch (error) {
@@ -352,6 +430,7 @@ const obtenerTurnoDeFecha = async (empleadoId, fecha) => {
 };
 module.exports = {
   obtenerEstado,
+  cerrarAsistenciasFueraHorario,
   reemplazarRegistros,
   reemplazarTurnos,
   eliminarTurnoPorId,

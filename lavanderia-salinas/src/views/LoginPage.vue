@@ -394,7 +394,7 @@ onUnmounted(() => {
 })
 
 const router = useRouter()
-const { recargarSesion, registrarIngreso } = useSesion()
+const { recargarSesion } = useSesion()
 
 const codigo = ref('')
 const cargando = ref(false)
@@ -608,8 +608,6 @@ watch(codigo, async (nuevo) => {
     localStorage.setItem('rol', usuario.rol)
     localStorage.setItem('codigo', usuario.codigo ?? nuevo)
     recargarSesion()
-    await registrarIngreso(usuario)
-
     const toast = await toastController.create({
       message: `¡Bienvenid@ ${usuario.nombre}!`,
       duration: 1200,
@@ -707,8 +705,6 @@ const verificarCodigo2FA = async () => {
     localStorage.setItem('codigo', usuario.codigo)
     await guardarUsuarioConfiable(codigoAcceso2FA.value, usuario)
     recargarSesion()
-    await registrarIngreso(usuario)
-
     const toast = await toastController.create({
       message: `¡Bienvenid@ ${usuario.nombre}!`,
       duration: 1200,
@@ -1369,11 +1365,11 @@ ion-content {
 .display {
   display: flex;
   gap: 14px;
-  padding: 14px 18px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .display.empty {
@@ -1384,13 +1380,13 @@ ion-content {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: transparent;
-  border: 2px solid color-mix(in srgb, var(--login-color) 55%, #ffffff);
+  background: #ffffff;
+  border: 0;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.32));
 }
 
 .dot.filled {
-  background: var(--login-color);
-  border-color: color-mix(in srgb, var(--login-color) 82%, #000000);
+  background: #ffffff;
   animation: popIn 0.2s ease-out;
 }
 
@@ -1797,7 +1793,7 @@ ion-content {
 .olvide-pin-btn {
   background: transparent;
   border: none;
-  color: var(--login-color);
+  color: #ffffff;
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
@@ -1809,7 +1805,7 @@ ion-content {
 }
 
 .olvide-pin-btn:hover:not(:disabled) {
-  color: var(--login-color);
+  color: #ffffff;
   background: color-mix(in srgb, var(--login-color) 10%, transparent);
 }
 
@@ -2360,21 +2356,6 @@ ion-content {
 
 .desktop-layout.login-theme-market .display-shell {
   min-height: 52px;
-}
-
-.desktop-layout.login-theme-market .display {
-  border-color: #e7ebf0;
-  background: #f7f9fb;
-  box-shadow: none;
-}
-
-.desktop-layout.login-theme-market .dot {
-  border-color: #b7c1ce;
-}
-
-.desktop-layout.login-theme-market .dot.filled {
-  border-color: var(--login-color);
-  background: var(--login-color);
 }
 
 .desktop-layout.login-theme-market .keypad-grid {

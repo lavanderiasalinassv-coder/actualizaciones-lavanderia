@@ -2899,13 +2899,9 @@ const limpiarOrdenDeCierres = async (conn, orden) => {
   );
 };
 
-const eliminarOrden = async (id, usuario = "Sistema") => {
+const eliminarOrden = async (id) => {
   const conn = await pool.getConnection();
   try {
-    await conn.execute(`CREATE TABLE IF NOT EXISTS ordenes_eliminadas_auditoria (id CHAR(36) NOT NULL PRIMARY KEY, orden_id CHAR(36) NOT NULL, secuencia INT NULL, usuario_id CHAR(36) NULL, usuario_nombre VARCHAR(150) NOT NULL, fecha DATETIME NOT NULL, orden_json LONGTEXT NULL, INDEX idx_ordenes_eliminadas_fecha (fecha), INDEX idx_ordenes_eliminadas_usuario (usuario_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
-    const [columnasAuditoria] = await conn.query("SHOW COLUMNS FROM ordenes_eliminadas_auditoria LIKE 'orden_json'");
-    if (!columnasAuditoria.length) await conn.execute("ALTER TABLE ordenes_eliminadas_auditoria ADD COLUMN orden_json LONGTEXT NULL");
-    await conn.execute(`CREATE TABLE IF NOT EXISTS orden_movimientos_archivados (id CHAR(36) NOT NULL PRIMARY KEY, orden_id CHAR(36) NOT NULL, secuencia INT NULL, texto TEXT NOT NULL, usuario_id CHAR(36) NULL, usuario_nombre VARCHAR(150) NOT NULL, fecha DATETIME NOT NULL, INDEX idx_movs_archivados_numero (secuencia), INDEX idx_movs_archivados_fecha (fecha)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     await conn.beginTransaction();
     await conn.query("SET SESSION innodb_lock_wait_timeout = 15");
     const [[orden]] = await conn.query(
@@ -2916,14 +2912,6 @@ const eliminarOrden = async (id, usuario = "Sistema") => {
 
     if (orden.estado !== "cancelada") {
       await revertirInventarioOrden(conn, id);
-    }
-
-    const usuarioNormalizado = normalizarUsuario(usuario);
-    if (usuarioNormalizado.id !== "dev-mode" && usuarioNormalizado.nombre !== "Desarrollador") {
-      await conn.execute(
-        "INSERT INTO ordenes_eliminadas_auditoria (id, orden_id, secuencia, usuario_id, usuario_nombre, fecha, orden_json) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)",
-        [randomUUID(), id, orden.secuencia || null, usuarioNormalizado.id || null, usuarioNormalizado.nombre || "Sistema", JSON.stringify(orden)],
-      );
     }
 
     await limpiarOrdenDeCierres(conn, orden);
@@ -2939,10 +2927,6 @@ const eliminarOrden = async (id, usuario = "Sistema") => {
       id,
     ]);
     await conn.execute("DELETE FROM orden_anticipos WHERE orden_id = ?", [id]);
-    await conn.execute(
-      "INSERT INTO orden_movimientos_archivados (id, orden_id, secuencia, texto, usuario_id, usuario_nombre, fecha) SELECT UUID(), orden_id, ?, texto, usuario_id, usuario_nombre, fecha FROM orden_movimientos WHERE orden_id = ?",
-      [orden.secuencia || null, id],
-    );
     await conn.execute("DELETE FROM orden_movimientos WHERE orden_id = ?", [
       id,
     ]);

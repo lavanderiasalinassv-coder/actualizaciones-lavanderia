@@ -15,6 +15,7 @@ const fs = require("fs");
 const { execFile } = require("child_process");
 const mysql = require("mysql2/promise");
 const { pool } = require("./database/MySQLConexion");
+const { cerrarAsistenciasFueraHorario } = require("./querys/horarios.query");
 const {
   leerConfiguracionPredeterminada,
   leerConfiguracionBaseDatos,
@@ -27,7 +28,6 @@ const {
   getBackupDirectory,
 } = require("./database/backup");
 const equipoRoutes = require("./routes/equipo.routes");
-const registrosPersonalRoutes = require("./routes/registrosPersonal.routes");
 const disenosTicketRoutes = require("./routes/disenosTicket.routes");
 const promocionesRoutes = require("./routes/promociones.routes");
 const catalogo = require("./routes/catalogo.routes");
@@ -575,7 +575,6 @@ app.get("/factura/logo.jpg", (_req, res) => {
 });
 
 app.use("/api", equipoRoutes);
-app.use("/api", registrosPersonalRoutes);
 app.use("/api", disenosTicketRoutes);
 app.use("/api", promocionesRoutes);
 app.use("/api", catalogo);
@@ -766,6 +765,22 @@ async function migrateHorasAjustadas() {
   }
 }
 
+async function migrateFaltasEnNotificacionesHorario() {
+  const [columnas] = await pool.query(
+    "SHOW COLUMNS FROM horarios_notificaciones LIKE 'tipo'",
+  );
+  const tipo = String(columnas[0]?.Type ?? "").toLowerCase();
+  if (!tipo.startsWith("enum(")) {
+    throw new Error("No se pudo confirmar el tipo de horarios_notificaciones.tipo.");
+  }
+  if (tipo.includes("'falto'")) return;
+
+  await pool.query(
+    "ALTER TABLE horarios_notificaciones MODIFY COLUMN tipo ENUM('entrada_tarde','salida','pausa','reanudacion','falto') NOT NULL",
+  );
+  console.log("✓ Tipo de falta habilitado en las notificaciones de horarios.");
+}
+
 async function migrateConceptoMovimientoCaja() {
   try {
     const [columns] = await pool.query(
@@ -908,6 +923,7 @@ app.listen(PORT, async () => {
     ["auditoría de movimientos", migrateOrdenMovimientosAuditoria],
     ["concepto de movimientos de caja", migrateConceptoMovimientoCaja],
     ["horas ajustadas", migrateHorasAjustadas],
+    ["faltas de horarios", migrateFaltasEnNotificacionesHorario],
     ["perfil de imagen", migratePerfilImagen],
     ["notificaciones", migrateNotificaciones],
     ["cupones QR", migrateCuponesQr],
@@ -921,4 +937,25 @@ app.listen(PORT, async () => {
     }
   }
 
+  let cierreAsistenciaEnCurso = false;
+  const revisarSalidasAutomaticas = async () => {
+    if (cierreAsistenciaEnCurso) return;
+    cierreAsistenciaEnCurso = true;
+    try {
+      const cerradas = await cerrarAsistenciasFueraHorario();
+      if (cerradas > 0) {
+        console.info(`Se cerraron automáticamente ${cerradas} jornada(s) al finalizar su horario.`);
+      }
+    } catch (error) {
+      console.error("No se pudieron cerrar automáticamente las jornadas vencidas:", error.message);
+    } finally {
+      cierreAsistenciaEnCurso = false;
+    }
+  };
+  void revisarSalidasAutomaticas();
+  const intervaloSalidasAutomaticas = setInterval(
+    () => void revisarSalidasAutomaticas(),
+    60_000,
+  );
+  intervaloSalidasAutomaticas.unref();
 });

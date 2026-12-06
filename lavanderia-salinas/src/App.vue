@@ -232,7 +232,7 @@ const detenerCuentaRegresiva = () => {
 const cerrarSesionAhora = () => {
   detenerCuentaRegresiva()
   mostrarModalInactividad.value = false
-  cerrarSesion('inactividad')
+  cerrarSesion()
   router.replace('/login').catch(() => {})
 }
 

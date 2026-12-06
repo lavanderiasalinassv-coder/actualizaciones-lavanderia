@@ -80,11 +80,6 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/EquipoPage.vue')
       },
       {
-        path: 'registros-personal',
-        component: () => import('@/views/RegistrosPersonalPage.vue'),
-        meta: { requiresAdmin: true }
-      },
-      {
         path: 'clientes',
         component: () => import('@/views/ClientesPage.vue')
       },

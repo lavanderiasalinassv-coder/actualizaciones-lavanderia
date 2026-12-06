@@ -215,7 +215,7 @@ CREATE TABLE `horarios_notificaciones` (
   `destinatario` enum('administrador','usuario') NOT NULL,
   `empleado_id` varchar(36) NOT NULL,
   `empleado_nombre` varchar(150) NOT NULL,
-  `tipo` enum('entrada_tarde','salida','pausa','reanudacion') NOT NULL,
+  `tipo` enum('entrada_tarde','salida','pausa','reanudacion','falto') NOT NULL,
   `fecha` date NOT NULL,
   `hora` varchar(40) NOT NULL,
   `mensaje` text NOT NULL,

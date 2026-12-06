@@ -1,5 +1,6 @@
 const {
   obtenerEstado,
+  cerrarAsistenciasFueraHorario,
   reemplazarRegistros,
   reemplazarTurnos,
   reemplazarPagos,
@@ -50,6 +51,7 @@ const validarTurnos = (turnos) => {
 
 const obtenerEstadoHorarios = async (_req, res) => {
   try {
+    await cerrarAsistenciasFueraHorario();
     const estado = await obtenerEstado();
     res.status(200).json(estado);
   } catch (error) {
@@ -64,8 +66,8 @@ const guardarRegistros = async (req, res) => {
         .status(400)
         .json({ error: "Se esperaba un arreglo de registros." });
     }
-    const registros = await reemplazarRegistros(req.body);
-    res.status(200).json(registros);
+    await reemplazarRegistros(req.body);
+    res.status(204).send();
   } catch (error) {
     manejarError(res, error);
   }
@@ -120,8 +122,8 @@ const guardarNotificaciones = async (req, res) => {
         .status(400)
         .json({ error: "Se esperaba un arreglo de notificaciones." });
     }
-    const notificaciones = await reemplazarNotificaciones(req.body);
-    res.status(200).json(notificaciones);
+    await reemplazarNotificaciones(req.body);
+    res.status(204).send();
   } catch (error) {
     manejarError(res, error);
   }

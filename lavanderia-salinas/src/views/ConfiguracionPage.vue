@@ -13,21 +13,15 @@
       </header>
 
       <nav class="configuracion-menu" aria-label="Opciones de configuración">
-        <button v-if="esAdministrador" class="configuracion-opcion tema-sali" @click="irA('/tabs/registros-personal')">
-          <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
-          <span class="configuracion-opcion-icono"><ion-icon :icon="timeOutline" /></span>
-          <span class="configuracion-opcion-texto"><strong>Registros de personal</strong><small>Ingresos, salidas y movimientos de órdenes</small></span>
-        </button>
-
         <button v-if="esAdministrador" class="configuracion-opcion tema-sali" @click="irA('/tabs/ticket')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
           <span class="configuracion-opcion-icono" aria-hidden="true">🧾</span>
-          <span class="configuracion-opcion-texto"><strong>Diseño de tickets y prendas</strong><small>Personaliza y previsualiza los formatos de impresión</small></span>
+          <span class="configuracion-opcion-texto"><strong>Diseño de tickets</strong></span>
         </button>
         <button v-if="!['cajero', 'recepcionista', 'operador'].includes(rol)" class="configuracion-opcion tema-sali" @click="irA('/tabs/impresora')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
           <span class="configuracion-opcion-icono" aria-hidden="true">🖨️</span>
-          <span class="configuracion-opcion-texto"><strong>Impresoras</strong><small>Selecciona la impresora para tus tickets</small></span>
+          <span class="configuracion-opcion-texto"><strong>Impresoras</strong></span>
         </button>
         <button v-if="esAdministrador" class="configuracion-opcion tema-apariencia" @click="irA('/tabs/apariencia')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
@@ -36,7 +30,6 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>🎨 Apariencia</strong>
-            <small>Colores, imágenes y orbes de la aplicación</small>
           </span>
         </button>
 
@@ -47,7 +40,6 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>📘 Guía de la aplicación</strong>
-            <small>Consulta instrucciones y aprende a usar las funciones</small>
           </span>
         </button>
 
@@ -62,7 +54,6 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>☁️ API del sistema </strong>
-            <small>Selecciona el servidor local o en línea</small>
           </span>
         </button>
 
@@ -78,7 +69,6 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>🗄️ Base de datos</strong>
-            <small>Conecta la aplicación con otro servidor MySQL</small>
           </span>
         </button>
 
@@ -89,7 +79,6 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>📦 Respaldo</strong>
-            <small>Exporta tablas seleccionadas de la base de datos</small>
           </span>
         </button>
 
@@ -104,7 +93,6 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>🛠️ Mantenimiento </strong>
-            <small>Limpia datos operativos de la base de datos</small>
           </span>
         </button>
 
@@ -215,8 +203,7 @@ import {
   micOutline,
   bookOutline,
   serverOutline,
-  sparklesOutline,
-  timeOutline
+  sparklesOutline
 } from 'ionicons/icons'
 import { getApiBaseUrl } from '@/composables/useApiConfig'
 
@@ -596,12 +583,6 @@ onBeforeUnmount(() => {
   color: #0a1f38;
 }
 
-.configuracion-opcion-texto small {
-  color: #6d829c;
-  font-size: 0.82rem;
-  line-height: 1.4;
-}
-
 .configuracion-opcion-flecha {
   position: absolute;
   top: 16px;
@@ -830,9 +811,5 @@ ion-modal {
     font-size: 0.9rem;
   }
 
-  .configuracion-opcion-texto small {
-    font-size: 0.72rem;
-    line-height: 1.3;
-  }
 }
 </style>

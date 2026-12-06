@@ -8,6 +8,10 @@
               <button :class="{ active: vistaCalendario === 'semana' }" @click="vistaCalendario = 'semana'">Semana</button>
               <button :class="{ active: vistaCalendario === 'mes' }" @click="vistaCalendario = 'mes'">Mes</button>
             </div>
+            <button class="btn-ver-horario" type="button" @click="abrirHorarioPersonalAdmin">
+              <ion-icon :icon="calendarClearOutline" />
+              Calabrio
+            </button>
             <button class="btn-programar btn-programar-esquina" @click="abrirModalHorario">
               <ion-icon :icon="addOutline" />
               Programar semana
@@ -166,12 +170,16 @@
             </div>
 
             <ul v-else class="lista-empleados">
-              <li v-for="emp in empleados" :key="emp.id" class="empleado-item">
+              <li
+                v-for="emp in empleadosOrdenadosConexion"
+                :key="emp.id"
+                class="empleado-item"
+                :class="`estado-${estadoJornadaAdmin(emp.id).clase}`"
+              >
                 <div class="empleado-info">
                   <span class="empleado-avatar">{{ inicial(emp.nombre) }}</span>
                   <div class="empleado-texto">
                     <span class="empleado-nombre">{{ emp.nombre }}</span>
-                    <span class="empleado-rol-chip">{{ formatearRol(emp.rol) }}</span>
                   </div>
                 </div>
                 <div class="empleado-pago">
@@ -188,7 +196,7 @@
                 </div>
                 <div class="empleado-estado-admin">
                   <span class="badge-jornada" :class="estadoJornadaAdmin(emp.id).clase">
-                    {{ estadoJornadaAdmin(emp.id).texto }}
+                    {{ textoEstadoJornadaAdmin(emp.id) }}
                   </span>
                   <button
                     class="btn-estado-admin"
@@ -210,12 +218,19 @@
                 <ion-icon :icon="cashOutline" />
                 Nómina
               </span>
+              <button
+                class="btn-ciclos-pagados"
+                type="button"
+                @click="abrirModalCiclosPagados"
+              >
+                Ciclos pagados
+              </button>
             </div>
 
             <div v-if="empleados.length === 0" class="estado-vacio-mini">Sin personal registrado.</div>
             <div v-else>
               <ul class="lista-pagos">
-                <li v-for="emp in empleados" :key="emp.id" class="pago-item">
+                <li v-for="emp in empleadosOrdenadosNomina" :key="emp.id" class="pago-item">
                   <div class="pago-info">
                     <span class="empleado-avatar chico">{{ inicial(emp.nombre) }}</span>
                     <div>
@@ -246,8 +261,6 @@
                       <div class="dia-modal-grid">
                         <label><span>Entrada</span><input v-model="horarioIndividual.horaInicio" type="time" class="input-select" /></label>
                         <label><span>Salida</span><input v-model="horarioIndividual.horaFin" type="time" class="input-select" /></label>
-                        <label><span>Almuerzo inicio</span><input v-model="horarioIndividual.horaAlmuerzoInicio" type="time" class="input-select" /></label>
-                        <label><span>Almuerzo fin</span><input v-model="horarioIndividual.horaAlmuerzoFin" type="time" class="input-select" /></label>
                       </div>
 
                       <p v-if="errorHorarioIndividual" class="horario-individual-error">{{ errorHorarioIndividual }}</p>
@@ -263,7 +276,6 @@
                   </div>
                   <div class="pago-monto">
                     <span class="pago-monto-cifra">{{ formatearMonto(montoPendienteDe(emp.id)) }}</span>
-                    <small>Total a pagar del ciclo</small>
                     <small v-if="ultimoPagoDe(emp.id).value">
                       Último pago: {{ formatearMonto(ultimoPagoDe(emp.id).value!.monto) }}
                     </small>
@@ -318,30 +330,118 @@
               </button>
             </div>
 
-            <div v-if="vistaCalendario === 'semana'" class="calendario-semana-grid">
-              <article
-                v-for="dia in semanaUsuario"
-                :key="dia.fecha"
-                ref="diasSemanaRefs"
-                class="dia-semana-card"
-                :class="{ hoy: dia.fecha === fechaDeHoy }"
-              >
-                <p class="dia-semana-titulo">{{ formatearDiaSemana(dia.fecha) }}</p>
-                <p class="dia-semana-fecha">{{ formatearFecha(dia.fecha) }}</p>
-                <span v-if="dia.fecha === fechaDeHoy" class="chip-hoy">Hoy</span>
-                <div v-if="dia.turno" class="dia-semana-turno">
-                  <template v-if="dia.turno.libre">
-                    <strong>Libre</strong>
-                  </template>
-                  <template v-else>
-                    <strong>{{ dia.turno.horaInicio }} - {{ dia.turno.horaFin }}</strong>
-                    <small v-if="dia.turno.horaAlmuerzoInicio && dia.turno.horaAlmuerzoFin">
-                      Almuerzo: {{ dia.turno.horaAlmuerzoInicio }} - {{ dia.turno.horaAlmuerzoFin }}
-                    </small>
-                  </template>
+            <div v-if="vistaCalendario === 'semana'" class="usuario-semana-scroll">
+              <div class="usuario-semana-calendario">
+                <div class="usuario-semana-cabecera">
+                  <div class="usuario-semana-eje-cabecera">Hora</div>
+                  <div
+                    v-for="dia in calendarioSemanaUsuario"
+                    :key="dia.fecha"
+                    ref="diasSemanaRefs"
+                    class="usuario-semana-dia-cabecera"
+                    :class="{ hoy: dia.fecha === fechaDeHoy, futuro: dia.fecha > fechaDeHoy }"
+                  >
+                    <strong>{{ formatearDiaSemana(dia.fecha) }}</strong>
+                    <span>{{ formatearFecha(dia.fecha) }}</span>
+                    <div
+                      v-if="dia.turno && !dia.turno.libre"
+                      class="usuario-semana-turno-programado"
+                    >
+                      <span class="usuario-semana-turno-hora">
+                        <small>Hora inicio</small>
+                        <strong>{{ dia.turno.horaInicio }}</strong>
+                      </span>
+                      <span class="usuario-semana-turno-hora">
+                        <small>Hora fin</small>
+                        <strong>{{ dia.turno.horaFin }}</strong>
+                      </span>
+                    </div>
+                    <div v-else class="usuario-semana-turno-programado sin-horario">
+                      {{ dia.turno?.libre ? 'Libre' : 'Sin turno' }}
+                    </div>
+                  </div>
                 </div>
-                <div v-else class="dia-semana-turno libre">No definido</div>
-              </article>
+                <div
+                  class="usuario-semana-cuerpo"
+                  :style="{ height: `${rangoHorarioSemana.duracion * 56}px` }"
+                >
+                  <div class="usuario-semana-eje">
+                    <span
+                      v-for="hora in rangoHorarioSemana.marcas"
+                      :key="hora"
+                      :style="{ top: `${((hora - rangoHorarioSemana.inicio) / rangoHorarioSemana.duracion) * 100}%` }"
+                    >
+                      {{ formatearHoraCalendario(hora) }}
+                    </span>
+                  </div>
+                  <div
+                    v-for="dia in calendarioSemanaUsuario"
+                    :key="dia.fecha"
+                    class="usuario-semana-columna"
+                    :class="{ hoy: dia.fecha === fechaDeHoy }"
+                  >
+                    <span
+                      v-for="hora in rangoHorarioSemana.marcas"
+                      :key="hora"
+                      class="usuario-semana-linea"
+                      :style="{ top: `${((hora - rangoHorarioSemana.inicio) / rangoHorarioSemana.duracion) * 100}%` }"
+                    ></span>
+                    <article
+                      v-if="dia.turno && !dia.turno.libre && dia.progreso && dia.posicion"
+                      class="usuario-semana-turno"
+                      :style="{
+                        top: `${dia.posicion.top}%`,
+                        height: `${dia.posicion.alto}%`
+                      }"
+                      :title="`${dia.turno.horaInicio} - ${dia.turno.horaFin} · ${dia.progreso.estado}`"
+                    >
+                      <div
+                        class="usuario-semana-progreso"
+                        :class="{ 'sin-control-asistencia': dia.progreso.sinControlAsistencia }"
+                        :aria-label="dia.progreso.estado"
+                      >
+                        <span class="usuario-semana-segmento retraso" :style="{ height: `${dia.progreso.retraso}%` }" aria-hidden="true"></span>
+                        <span class="usuario-semana-segmento pasado" :style="{ height: `${dia.progreso.pasado}%` }" aria-hidden="true"></span>
+                        <span class="usuario-semana-segmento restante" :style="{ height: `${dia.progreso.restante}%` }" aria-hidden="true"></span>
+                        <button
+                          v-for="incidencia in dia.progreso.incidencias"
+                          :key="`${incidencia.tipo}-${incidencia.inicio}`"
+                          type="button"
+                          class="usuario-semana-incidencia"
+                          :class="incidencia.tipo"
+                          :style="{
+                            top: `${incidencia.top}%`,
+                            height: `${incidencia.alto}%`
+                          }"
+                          :aria-label="`Ver detalle: ${incidencia.etiqueta}`"
+                          :title="incidencia.etiqueta"
+                          @click="abrirDetalleIncidenciaSemana(incidencia, dia.progreso.incidencias)"
+                        >
+                          <span>
+                            {{ incidencia.tipo === 'falto' ? 'Faltó · ' : '' }}{{ formatearHoraIncidencia(incidencia.inicio) }}–{{ formatearHoraIncidencia(incidencia.fin) }}
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                    <div
+                      v-if="dia.fecha === fechaDeHoy && posicionHoraActual !== null"
+                      class="usuario-semana-ahora"
+                      :style="{ top: `${posicionHoraActual}%` }"
+                      aria-hidden="true"
+                    ></div>
+                  </div>
+                </div>
+              </div>
+              <div class="usuario-semana-leyenda" aria-label="Leyenda del progreso del turno">
+                <span><i class="restante"></i>Restante / futuro</span>
+                <span><i class="pasado"></i>Transcurrido</span>
+                <span><i class="retraso"></i>Tarde / salida temprana / falta</span>
+                <span><i class="pausado"></i>Pausado</span>
+                <span><i class="administracion"></i>Administrador: sin seguimiento</span>
+                <button class="usuario-semana-ayuda" type="button" aria-label="Ayuda sobre los colores del calendario" @click="abrirAyudaSemana">
+                  ?
+                </button>
+              </div>
             </div>
             <div v-else class="calendario-mensual">
               <div class="calendario-mes-navegacion">
@@ -365,6 +465,29 @@
                     <div v-else class="calendario-mes-turno" :class="{ libre: dia.turno.libre }">
                       <span>{{ dia.turno.libre ? 'Libre' : 'Turno asignado' }}</span>
                       <small>{{ dia.turno.libre ? 'Libre' : `${dia.turno.horaInicio} - ${dia.turno.horaFin}` }}</small>
+                      <div
+                        v-if="dia.fecha === fechaDeHoy && progresoTurnoHoy"
+                        class="usuario-turno-progreso"
+                      >
+                        <span
+                          class="usuario-turno-progreso-estado"
+                          :class="{ tarde: progresoTurnoHoy.tarde }"
+                        >
+                          {{ progresoTurnoHoy.estado }}
+                        </span>
+                        <div
+                          class="usuario-turno-progreso-barra"
+                          role="progressbar"
+                          :aria-valuemin="0"
+                          :aria-valuemax="100"
+                          :aria-valuenow="Math.round(progresoTurnoHoy.transcurrido)"
+                          :aria-valuetext="progresoTurnoHoy.estado"
+                        >
+                          <span class="usuario-turno-progreso-segmento retraso" :style="{ width: `${progresoTurnoHoy.retraso}%` }"></span>
+                          <span class="usuario-turno-progreso-segmento pasado" :style="{ width: `${progresoTurnoHoy.pasado}%` }"></span>
+                          <span class="usuario-turno-progreso-segmento restante" :style="{ width: `${progresoTurnoHoy.restante}%` }"></span>
+                        </div>
+                      </div>
                     </div>
                   </template>
                 </article>
@@ -467,7 +590,7 @@
             </div>
             <div>
               <p class="modal-titulo">Programar semana</p>
-              <p class="modal-subtitulo">Define horarios, almuerzo y días libres</p>
+              <p class="modal-subtitulo">Define horarios y días libres</p>
             </div>
           </div>
           <button class="modal-cerrar" type="button" aria-label="Cerrar modal de horarios" @click="cerrarModalHorario">
@@ -498,14 +621,6 @@
             <label>
               <span>Salida</span>
               <input v-model="plantillaRapida.horaFin" type="time" :disabled="plantillaRapida.libre" class="input-select" />
-            </label>
-            <label>
-              <span>Almuerzo inicio</span>
-              <input v-model="plantillaRapida.horaAlmuerzoInicio" type="time" :disabled="plantillaRapida.libre" class="input-select" />
-            </label>
-            <label>
-              <span>Almuerzo fin</span>
-              <input v-model="plantillaRapida.horaAlmuerzoFin" type="time" :disabled="plantillaRapida.libre" class="input-select" />
             </label>
           </div>
 
@@ -572,14 +687,6 @@
                 <span>Salida</span>
                 <input v-model="dia.horaFin" type="time" :disabled="dia.libre" class="input-select" />
               </label>
-              <label>
-                <span>Almuerzo inicio</span>
-                <input v-model="dia.horaAlmuerzoInicio" type="time" :disabled="dia.libre" class="input-select" />
-              </label>
-              <label>
-                <span>Almuerzo fin</span>
-                <input v-model="dia.horaAlmuerzoFin" type="time" :disabled="dia.libre" class="input-select" />
-              </label>
             </div>
 
             <div v-else class="dia-modal-bloqueado-texto">
@@ -634,14 +741,6 @@
             <label>
               <span>Salida</span>
               <input v-model="turnoEditando.horaFin" type="time" class="input-select" />
-            </label>
-            <label>
-              <span>Almuerzo inicio</span>
-              <input v-model="turnoEditando.horaAlmuerzoInicio" type="time" class="input-select" />
-            </label>
-            <label>
-              <span>Almuerzo fin</span>
-              <input v-model="turnoEditando.horaAlmuerzoFin" type="time" class="input-select" />
             </label>
           </div>
 
@@ -775,22 +874,43 @@
             <div class="reporte-panel-header">
               <div>
                 <p class="subtitulo-lista">Eventos de jornada</p>
-                <strong>Pausas, reanudaciones y tardanzas</strong>
-                <label class="eventos-filtro-nombre">
-                  <ion-icon :icon="searchOutline" aria-hidden="true" />
-                  <input
-                    v-model="busquedaEventos"
-                    type="search"
-                    placeholder="Filtrar por nombre"
-                    aria-label="Filtrar eventos por nombre del empleado"
-                  />
-                  <button
-                    v-if="busquedaEventos || tipoEventoActivo"
-                    type="button"
-                    aria-label="Limpiar filtro"
-                    @click="limpiarFiltrosEventos"
-                  >×</button>
-                </label>
+                <strong>Pausas, reanudaciones, tardanzas y faltas</strong>
+                <div class="eventos-filtro-controles">
+                  <div class="reporte-fecha-control">
+                    <button
+                      class="reporte-fecha-boton"
+                      type="button"
+                      aria-label="Seleccionar fecha de eventos de jornada"
+                      @click="abrirSelectorFechaReporte"
+                    >
+                      <ion-icon :icon="calendarClearOutline" aria-hidden="true" />
+                      <span>{{ fechaReporteEtiqueta }}</span>
+                    </button>
+                    <input
+                      ref="fechaReporteInput"
+                      v-model="fechaReporteSeleccionada"
+                      class="reporte-fecha-input"
+                      type="date"
+                      :max="fechaDeHoy"
+                      aria-label="Filtrar eventos de jornada por fecha"
+                    />
+                  </div>
+                  <label class="eventos-filtro-nombre">
+                    <ion-icon :icon="searchOutline" aria-hidden="true" />
+                    <input
+                      v-model="busquedaEventos"
+                      type="search"
+                      placeholder="Filtrar por nombre"
+                      aria-label="Filtrar eventos por nombre del empleado"
+                    />
+                    <button
+                      v-if="busquedaEventos || tipoEventoActivo"
+                      type="button"
+                      aria-label="Limpiar filtro"
+                      @click="limpiarFiltrosEventos"
+                    >×</button>
+                  </label>
+                </div>
                 <div class="eventos-filtros-tipo" role="group" aria-label="Filtrar eventos por categoría">
                   <button
                     v-for="filtro in filtrosTipoEvento"
@@ -803,10 +923,14 @@
                     {{ filtro.etiqueta }}
                   </button>
                 </div>
+                <button class="reporte-evento-agregar" type="button" @click="abrirAgregarEvento">
+                  <ion-icon :icon="addOutline" aria-hidden="true" />
+                  Agregar evento
+                </button>
               </div>
             </div>
-            <div v-if="eventosJornadaHoy.length === 0" class="estado-vacio-mini">
-              No hay eventos reportados hoy.
+            <div v-if="eventosJornadaSeleccionada.length === 0" class="estado-vacio-mini">
+              No hay eventos de jornada para mostrar.
             </div>
             <div v-else-if="eventosJornadaFiltrados.length === 0" class="estado-vacio-mini">
               No hay eventos para ese nombre.
@@ -817,10 +941,15 @@
                   <tr>
                     <th scope="col">Empleado</th>
                     <th scope="col">Reporte</th>
+                    <th scope="col">Acción</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="n in eventosJornadaFiltrados" :key="n.id">
+                  <tr
+                    v-for="n in eventosJornadaFiltrados"
+                    :key="n.id"
+                    :class="claseFilaEvento(n.tipo)"
+                  >
                     <th scope="row">
                       <span class="reporte-empleado">{{ n.empleadoNombre }}</span>
                     </th>
@@ -828,14 +957,18 @@
                       <div class="reporte-tabla-detalle">
                         <span class="reporte-evento-tipo" :class="claseTipoEvento(n.tipo)">
                           {{
-                            n.tipo === 'entrada_tarde'
+                            n.tipo === 'falto'
+                              ? 'Faltó'
+                              : n.tipo === 'entrada_tarde'
                               ? n.minutos
                                 ? `Tarde ${formatearMinutosComoHoras(n.minutos)}`
                                 : 'Tarde'
                               : n.tipo === 'reanudacion'
                                 ? 'Reanudación'
                                 : n.tipo === 'pausa'
-                                  ? 'Pausa'
+                                    ? minutosPausaEvento(n) !== null
+                                      ? `Pausa ${formatearMinutosComoHoras(minutosPausaEvento(n) ?? 0)}`
+                                      : 'Pausa'
                                   : 'Salida'
                           }}
                         </span>
@@ -843,12 +976,216 @@
                         <span class="reporte-tabla-horas">{{ formatearFecha(n.fecha) }} · {{ formatearHora(n.hora) }}</span>
                       </div>
                     </td>
+                    <td>
+                      <button
+                        v-if="eventoEditable(n)"
+                        class="reporte-evento-editar"
+                        type="button"
+                        @click="abrirEditorEvento(n)"
+                      >
+                        <ion-icon :icon="createOutline" aria-hidden="true" />
+                        <span>Editar</span>
+                      </button>
+                    </td>
                   </tr>
                 </tbody>
               </table>
             </div>
           </section>
         </div>
+      </div>
+    </ion-modal>
+
+    <ion-modal
+      :is-open="mostrarEditorEvento"
+      class="modal-horario-individual modal-editor-evento"
+      @didDismiss="cerrarEditorEvento"
+    >
+      <div class="modal-contenido horario-individual-contenido evento-editor-contenido">
+        <div class="modal-header horario-modal-header evento-editor-header">
+          <div class="modal-header-left">
+            <div class="modal-header-icon"><ion-icon :icon="createOutline" /></div>
+            <div>
+              <p class="modal-titulo">{{ modoEditorEvento === 'agregar' ? 'Agregar evento' : 'Editar evento' }}</p>
+              <p class="modal-subtitulo">{{ modoEditorEvento === 'editar' ? empleadoEventoNombre : 'Ajuste de conexión' }}</p>
+            </div>
+          </div>
+          <button class="modal-cerrar" type="button" aria-label="Cerrar editor de evento" @click="cerrarEditorEvento">
+            <ion-icon :icon="closeOutline" />
+          </button>
+        </div>
+
+        <div
+          v-if="turnoEditorEvento && !turnoEditorEvento.libre"
+          class="evento-turno-programado"
+          aria-label="Horario programado"
+        >
+          <ion-icon :icon="timeOutline" aria-hidden="true" />
+          <div>
+            <span>Horario programado</span>
+            <strong>{{ turnoEditorEvento.horaInicio }} – {{ turnoEditorEvento.horaFin }}</strong>
+          </div>
+        </div>
+
+        <div class="evento-edicion-campos">
+          <label v-if="modoEditorEvento === 'agregar'">
+            <span>Empleado</span>
+            <select v-model="eventoEmpleadoId" class="input-select" @change="errorEditorEvento = ''">
+              <option value="">Seleccionar empleado</option>
+              <option v-for="empleado in empleadosConJornadaEvento" :key="empleado.id" :value="empleado.id">
+                {{ empleado.nombre }}
+              </option>
+            </select>
+          </label>
+          <label v-if="modoEditorEvento === 'agregar'">
+            <span>Fecha</span>
+            <input v-model="eventoFecha" type="date" :max="fechaDeHoy" class="input-select" @input="errorEditorEvento = ''" />
+          </label>
+          <label v-if="modoEditorEvento === 'agregar'">
+            <span>Tipo de evento</span>
+            <select v-model="tipoEditorEvento" class="input-select" @change="errorEditorEvento = ''">
+              <option value="entrada_tarde">Tardanza</option>
+              <option value="pausa">Pausa</option>
+              <option value="falto">Faltó</option>
+            </select>
+          </label>
+          <label v-if="tipoEditorEvento !== 'falto'">
+            <span>{{ tipoEditorEvento === 'entrada_tarde' ? 'Hora de entrada' : 'Inicio de pausa' }}</span>
+            <input
+              v-model="horaEditorEvento"
+              type="time"
+              class="input-select"
+              :disabled="modoEditorEvento === 'editar' && tipoEditorEvento === 'pausa'"
+              @input="errorEditorEvento = ''"
+            />
+          </label>
+          <label v-if="tipoEditorEvento === 'pausa'">
+            <span>Duración de pausa (minutos)</span>
+            <input
+              v-model.number="duracionEditorEvento"
+              type="number"
+              min="1"
+              step="1"
+              class="input-select"
+              @input="errorEditorEvento = ''"
+            />
+          </label>
+          <p v-if="tipoEditorEvento === 'falto'" class="horario-individual-ayuda evento-edicion-resumen">
+            {{ modoEditorEvento === 'agregar' ? 'El turno completo se marcará como falta y aparecerá en rojo.' : 'El turno completo está marcado como falta.' }}
+          </p>
+          <p v-else-if="tipoEditorEvento === 'entrada_tarde'" class="horario-individual-ayuda evento-edicion-resumen">
+            Tardanza calculada: {{ formatearMinutosComoHoras(minutosTardanzaEditor) }}.
+            La tardanza puede reducirse hasta 1 minuto; usa «Eliminar evento» para quitarla.
+          </p>
+          <p v-if="tipoEditorEvento === 'pausa' && modoEditorEvento === 'editar'" class="horario-individual-ayuda evento-edicion-resumen">
+            Puedes reducir la pausa hasta 1 minuto; usa «Eliminar evento» para unir los tramos conectados.
+          </p>
+        </div>
+
+        <div v-if="errorEditorEvento" class="evento-editor-error" role="alert" aria-live="assertive">
+          <ion-icon :icon="alertCircleOutline" aria-hidden="true" />
+          <span>{{ errorEditorEvento }}</span>
+        </div>
+        <div
+          class="evento-editor-acciones"
+          :class="{ 'modo-edicion': modoEditorEvento === 'editar' }"
+        >
+          <ion-button
+            v-if="modoEditorEvento === 'editar'"
+            class="evento-editor-eliminar"
+            :disabled="guardandoEvento"
+            @click="eliminarEvento"
+          >
+            <ion-icon slot="start" :icon="trashOutline" aria-hidden="true" />
+            {{ guardandoEvento ? 'Eliminando...' : 'Eliminar evento' }}
+          </ion-button>
+          <ion-button class="evento-editor-cancelar" @click="cerrarEditorEvento">
+            Cancelar
+          </ion-button>
+          <ion-button
+            v-if="modoEditorEvento === 'agregar' || tipoEditorEvento !== 'falto'"
+            class="evento-editor-guardar"
+            :disabled="guardandoEvento"
+            @click="guardarEvento"
+          >
+            <ion-icon
+              slot="start"
+              :icon="guardandoEvento ? timeOutline : modoEditorEvento === 'agregar' ? addOutline : createOutline"
+              aria-hidden="true"
+            />
+            {{ guardandoEvento ? 'Guardando...' : modoEditorEvento === 'agregar' ? 'Agregar evento' : 'Guardar cambio' }}
+          </ion-button>
+        </div>
+      </div>
+    </ion-modal>
+
+    <ion-modal
+      :is-open="mostrarModalCiclosPagados"
+      class="modal-ciclos-pagados"
+      @didDismiss="mostrarModalCiclosPagados = false"
+    >
+      <div class="modal-contenido ciclos-pagados-contenido">
+        <div class="modal-header horario-modal-header">
+          <div class="modal-header-left">
+            <div class="modal-header-icon"><ion-icon :icon="cashOutline" /></div>
+            <div>
+              <p class="modal-titulo">Ciclos pagados</p>
+              <p class="modal-subtitulo">Historial de conexión y pagos realizados</p>
+            </div>
+          </div>
+          <button
+            class="modal-cerrar"
+            type="button"
+            aria-label="Cerrar ciclos pagados"
+            @click="mostrarModalCiclosPagados = false"
+          >
+            <ion-icon :icon="closeOutline" />
+          </button>
+        </div>
+
+        <div v-if="pagosCiclosOrdenados.length === 0" class="estado-vacio-mini">
+          Aún no hay ciclos pagados.
+        </div>
+        <template v-else>
+          <div class="ciclos-pagados-resumen">
+            <label>
+              <span>Filtrar por mes</span>
+              <input
+                v-model="mesCicloPagoSeleccionado"
+                type="month"
+                :max="fechaDeHoy.slice(0, 7)"
+                aria-label="Filtrar ciclos pagados por mes"
+              />
+            </label>
+            <article>
+              <span>Total de nómina · {{ nombreMesCicloPago }}</span>
+              <strong>{{ formatearMonto(totalNominaMesSeleccionado) }}</strong>
+            </article>
+          </div>
+          <div v-if="pagosMesSeleccionado.length === 0" class="estado-vacio-mini">
+            No hay ciclos pagados en este mes.
+          </div>
+          <div v-else class="reporte-tabla-contenedor ciclos-pagados-tabla-contenedor">
+          <table class="reporte-tabla ciclos-pagados-tabla">
+            <thead>
+              <tr>
+                <th scope="col">Fecha de pago</th>
+                <th scope="col">Personal</th>
+                <th scope="col">Conexión</th>
+                <th scope="col">Pago realizado</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="pago in pagosMesSeleccionado" :key="pago.id">
+                <td>{{ formatearFechaHoraPago(pago.fecha) }}</td>
+                <th scope="row">{{ pago.empleadoNombre }}</th>
+                <td>{{ formatearDuracion(pago.horas) }}</td>
+                <td class="ciclo-pago-monto">{{ formatearMonto(pago.monto) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          </div>
+        </template>
       </div>
     </ion-modal>
 
@@ -900,6 +1237,221 @@
         </div>
       </div>
     </ion-modal>
+    <ion-modal
+      :is-open="mostrarModalHorarioPersonalAdmin"
+      class="modal-horario-individual calendario-admin-persona-modal"
+      @didDismiss="cerrarHorarioPersonalAdmin"
+    >
+      <div class="horario-individual-contenido calendario-admin-persona-contenido">
+        <div class="modal-header horario-modal-header">
+          <div class="modal-header-left">
+            <div class="modal-header-icon"><ion-icon :icon="calendarClearOutline" /></div>
+            <div>
+              <p class="modal-titulo">Calabrio</p>
+              <p class="modal-subtitulo">Toca una incidencia para editarla o una conexión para agregar una pausa.</p>
+            </div>
+          </div>
+          <button class="modal-cerrar" type="button" aria-label="Cerrar horario del personal" @click="cerrarHorarioPersonalAdmin">
+            <ion-icon :icon="closeOutline" />
+          </button>
+        </div>
+
+        <label class="calendario-admin-persona-selector">
+          <span>Empleado</span>
+          <select v-model="empleadoCalendarioAdminId" class="input-select">
+            <option value="">Selecciona un empleado</option>
+            <option v-for="empleado in empleadosOrdenadosCalabrio" :key="empleado.id" :value="empleado.id">
+              {{ empleado.nombre }}
+            </option>
+          </select>
+        </label>
+
+        <template v-if="empleadoCalendarioAdminId">
+          <div class="calendario-mes-navegacion calendario-semana-navegacion">
+            <button class="calendario-flecha semana-anterior" type="button" aria-label="Semana anterior" @click="semanaAdminPersonaOffset--">Anterior</button>
+            <div class="calendario-semana-centro">
+              <strong>{{ rangoSemanaAdminPersona }}</strong>
+              <button class="calendario-flecha" type="button" :disabled="semanaAdminPersonaOffset === 0" @click="semanaAdminPersonaOffset = 0">Hoy</button>
+            </div>
+            <button class="calendario-flecha semana-siguiente" type="button" aria-label="Semana siguiente" @click="semanaAdminPersonaOffset++">Siguiente</button>
+          </div>
+
+          <div class="usuario-semana-scroll calendario-admin-persona-scroll">
+            <div class="usuario-semana-calendario">
+              <div class="usuario-semana-cabecera">
+                <div class="usuario-semana-eje-cabecera">Hora</div>
+                <div
+                  v-for="dia in calendarioAdminPersonaSemana"
+                  :key="dia.fecha"
+                  ref="diasAdminPersonaRefs"
+                  class="usuario-semana-dia-cabecera"
+                  :class="{ hoy: dia.fecha === fechaDeHoy, futuro: dia.fecha > fechaDeHoy }"
+                >
+                  <strong>{{ formatearDiaSemana(dia.fecha) }}</strong>
+                  <span>{{ formatearFecha(dia.fecha) }}</span>
+                  <div v-if="dia.turno && !dia.turno.libre" class="usuario-semana-turno-programado">
+                    <span class="usuario-semana-turno-hora">
+                      <small>Hora inicio</small>
+                      <strong>{{ dia.turno.horaInicio }}</strong>
+                    </span>
+                    <span class="usuario-semana-turno-hora">
+                      <small>Hora fin</small>
+                      <strong>{{ dia.turno.horaFin }}</strong>
+                    </span>
+                  </div>
+                  <div v-else class="usuario-semana-turno-programado sin-horario">
+                    {{ dia.turno?.libre ? 'Libre' : 'Sin turno' }}
+                  </div>
+                </div>
+              </div>
+              <div
+                class="usuario-semana-cuerpo"
+                :style="{ height: `${rangoHorarioAdminPersona.duracion * 56}px` }"
+              >
+                <div class="usuario-semana-eje">
+                  <span
+                    v-for="hora in rangoHorarioAdminPersona.marcas"
+                    :key="hora"
+                    :style="{ top: `${((hora - rangoHorarioAdminPersona.inicio) / rangoHorarioAdminPersona.duracion) * 100}%` }"
+                  >
+                    {{ formatearHoraCalendario(hora) }}
+                  </span>
+                </div>
+                <div
+                  v-for="dia in calendarioAdminPersonaSemana"
+                  :key="dia.fecha"
+                  class="usuario-semana-columna"
+                  :class="{ hoy: dia.fecha === fechaDeHoy }"
+                >
+                  <span
+                    v-for="hora in rangoHorarioAdminPersona.marcas"
+                    :key="hora"
+                    class="usuario-semana-linea"
+                    :style="{ top: `${((hora - rangoHorarioAdminPersona.inicio) / rangoHorarioAdminPersona.duracion) * 100}%` }"
+                  ></span>
+                  <article
+                    v-if="dia.turno && !dia.turno.libre && dia.progreso && dia.posicion"
+                    class="usuario-semana-turno"
+                    :style="{ top: `${dia.posicion.top}%`, height: `${dia.posicion.alto}%` }"
+                    :title="`${dia.turno.horaInicio} - ${dia.turno.horaFin} · ${dia.progreso.estado}`"
+                  >
+                    <div
+                      class="usuario-semana-progreso"
+                      :class="{ 'sin-control-asistencia': dia.progreso.sinControlAsistencia }"
+                      :aria-label="dia.progreso.estado"
+                    >
+                      <span class="usuario-semana-segmento retraso" :style="{ height: `${dia.progreso.retraso}%` }" aria-hidden="true"></span>
+                      <span class="usuario-semana-segmento pasado" :style="{ height: `${dia.progreso.pasado}%` }" aria-hidden="true"></span>
+                      <span class="usuario-semana-segmento restante" :style="{ height: `${dia.progreso.restante}%` }" aria-hidden="true"></span>
+                      <button
+                        v-for="tramo in dia.tramosConectados"
+                        :key="tramo.id"
+                        type="button"
+                        class="usuario-semana-agregar-evento"
+                        :style="{ top: `${tramo.top}%`, height: `${tramo.alto}%` }"
+                        :aria-label="`Agregar evento a la conexión de ${formatearHoraIncidencia(tramo.inicio)} a ${formatearHoraIncidencia(tramo.fin)}`"
+                        title="Agregar evento en este tramo conectado"
+                        @click.stop="abrirAgregarEventoEnTramoCalendario($event, dia.fecha, tramo)"
+                      ></button>
+                      <button
+                        v-for="incidencia in dia.progreso.incidencias"
+                        :key="`${incidencia.tipo}-${incidencia.inicio}`"
+                        type="button"
+                        class="usuario-semana-incidencia"
+                        :class="incidencia.tipo"
+                        :style="{ top: `${incidencia.top}%`, height: `${incidencia.alto}%` }"
+                        :aria-label="`Ver detalle: ${incidencia.etiqueta}`"
+                        :title="incidencia.etiqueta"
+                        @click.stop="abrirEventoDesdeCalabrio(incidencia, dia.progreso.incidencias, empleadoCalendarioAdminId, dia.fecha)"
+                      >
+                        <span>
+                          {{ incidencia.tipo === 'falto' ? 'Faltó · ' : '' }}{{ formatearHoraIncidencia(incidencia.inicio) }}–{{ formatearHoraIncidencia(incidencia.fin) }}
+                        </span>
+                      </button>
+                    </div>
+                  </article>
+                  <div
+                    v-if="dia.fecha === fechaDeHoy && posicionHoraActualAdminPersona !== null"
+                    class="usuario-semana-ahora"
+                    :style="{ top: `${posicionHoraActualAdminPersona}%` }"
+                    aria-hidden="true"
+                  ></div>
+                </div>
+              </div>
+            </div>
+            <div class="usuario-semana-leyenda" aria-label="Leyenda del progreso del turno">
+              <span><i class="restante"></i>Restante / futuro</span>
+              <span><i class="pasado"></i>Transcurrido</span>
+              <span><i class="retraso"></i>Tarde / salida temprana / falta</span>
+              <span><i class="pausado"></i>Pausado</span>
+              <span><i class="administracion"></i>Administrador: sin seguimiento</span>
+              <button class="usuario-semana-ayuda" type="button" aria-label="Ayuda sobre los colores del calendario" @click="abrirAyudaSemana">?</button>
+            </div>
+          </div>
+        </template>
+        <div v-else class="calendario-admin-persona-vacio">
+          {{ empleados.length ? 'Selecciona un empleado para ver su horario.' : 'No hay empleados disponibles.' }}
+        </div>
+      </div>
+    </ion-modal>
+    <ion-modal
+      :is-open="detalleCalendarioSemana !== null"
+      class="modal-horario-individual calendario-ayuda-modal"
+      @didDismiss="cerrarDetalleCalendarioSemana"
+    >
+      <div class="horario-individual-contenido calendario-ayuda-contenido">
+        <div class="modal-header horario-modal-header">
+          <div class="modal-header-left">
+            <div class="modal-header-icon calendario-ayuda-icono">?</div>
+            <div>
+              <p class="modal-titulo">{{ detalleCalendarioSemana?.titulo }}</p>
+              <p v-if="detalleCalendarioSemana?.tipo === 'ayuda' && detalleCalendarioSemana.subtitulo" class="modal-subtitulo">
+                {{ detalleCalendarioSemana.subtitulo }}
+              </p>
+            </div>
+          </div>
+          <button class="modal-cerrar" type="button" aria-label="Cerrar información" @click="cerrarDetalleCalendarioSemana">
+            <ion-icon :icon="closeOutline" />
+          </button>
+        </div>
+
+        <div v-if="detalleCalendarioSemana?.tipo === 'ayuda'" class="calendario-ayuda-lista">
+          <div class="calendario-ayuda-item">
+            <i class="restante"></i>
+            <div><strong>Verde claro: restante o futuro</strong><p>Tiempo que falta del turno de hoy o un turno programado para los próximos días.</p></div>
+          </div>
+          <div class="calendario-ayuda-item">
+            <i class="pasado"></i>
+            <div><strong>Gris: tiempo transcurrido</strong><p>Parte del turno que ya pasó. Los días anteriores se conservan en gris, salvo las incidencias marcadas.</p></div>
+          </div>
+          <div class="calendario-ayuda-item">
+            <i class="retraso"></i>
+            <div><strong>Rojo: tardanza, salida temprana o falta</strong><p>La tardanza va desde la hora programada hasta la primera entrada registrada. La salida temprana va desde la última salida hasta el fin del turno cuando no hubo reconexión. Si el turno terminó y no hubo ninguna entrada, se marca toda la jornada como “Faltó”.</p></div>
+          </div>
+          <div class="calendario-ayuda-item">
+            <i class="pausado"></i>
+            <div><strong>Naranja: pausa</strong><p>Tiempo entre una desconexión y la siguiente reconexión. Si sigue pausado, se muestra desde la salida hasta la hora actual.</p></div>
+          </div>
+          <div class="calendario-ayuda-item">
+            <i class="hora-actual"></i>
+            <div><strong>Línea roja: hora actual</strong><p>Indica la hora de este momento dentro del calendario.</p></div>
+          </div>
+          <div class="calendario-ayuda-item">
+            <i class="administracion"></i>
+            <div><strong>Ocre: administrador sin seguimiento</strong><p>Los administradores no usan el registro de asistencia; el color no indica conexión ni falta.</p></div>
+          </div>
+        </div>
+        <div v-else-if="detalleCalendarioSemana" class="calendario-incidencia-detalle" :class="detalleCalendarioSemana.tipo">
+          <i></i>
+          <div>
+            <p>{{ detalleCalendarioSemana.subtitulo }}</p>
+          </div>
+        </div>
+        <div class="modal-botones">
+          <ion-button class="btn-primario" @click="cerrarDetalleCalendarioSemana">Entendido</ion-button>
+        </div>
+      </div>
+    </ion-modal>
   </AppShell>
 </template>
 <script setup lang="ts">
@@ -908,7 +1460,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import AppShell from '@/components/AppShell.vue'
 import { useRouter } from 'vue-router'
 import { jsPDF } from 'jspdf'
-import { useHorarios, type TurnoProgramado } from '@/composables/Usehorarios'
+import { useHorarios, type NotificacionHorario, type RegistroJornada, type TurnoProgramado } from '@/composables/Usehorarios'
 import { combinarFechaHoraCentroamerica, fechaHoyCentroamerica } from '@/composables/useFechas'
 import { useSesion } from '@/composables/useSesion'
 import {
@@ -937,8 +1489,8 @@ const {
   encontrarEmpleadoPara,
   turnos,
   registros,
+  pagos,
   registroDeHoy,
-  registrosDeHoyTodos,
   registrosPendientesDe,
   entradaMarcada,
   salidaMarcada,
@@ -946,6 +1498,7 @@ const {
   registrarSalida,
   ventanaEntrada,
   turnoSigueVigente,
+  horasConectadasDeRegistro,
   horasDeRegistro,
   montoDeRegistro,
   registrosDe,
@@ -958,6 +1511,8 @@ const {
   programarTurnosSemana,
   guardarTurnosAhora,
   guardarRegistrosAhora,
+  guardarNotificacionesAhora,
+  agregarNotificacion,
   eliminarTurnoGuardado,
   turnoDeHoyDe,
   proximoTurnoDe,
@@ -993,8 +1548,8 @@ onMounted(async () => {
 })
 
 onIonViewWillEnter(async () => {
-  cerrarSegmentosVencidos()
   await cargarHorarios(true)
+  cerrarSegmentosVencidos()
   await refrescarPersonal()
   void centrarDiaActual()
 })
@@ -1019,10 +1574,21 @@ const formatearFechaLocal = (fecha: Date) => {
   const dia = String(fecha.getDate()).padStart(2, '0')
   return `${anio}-${mes}-${dia}`
 }
+const abrirHorarioPersonalAdmin = () => {
+  empleadoCalendarioAdminId.value = ''
+  semanaAdminPersonaOffset.value = 0
+  mostrarModalHorarioPersonalAdmin.value = true
+}
+const cerrarHorarioPersonalAdmin = () => {
+  mostrarModalHorarioPersonalAdmin.value = false
+}
 const fechaDeHoy = fechaHoyCentroamerica()
 const fechaCalendarioAdmin = ref(fechaDeHoy)
 const vistaCalendario = ref<'semana' | 'mes'>('semana')
 const semanaAdminOffset = ref(0)
+const mostrarModalHorarioPersonalAdmin = ref(false)
+const empleadoCalendarioAdminId = ref('')
+const semanaAdminPersonaOffset = ref(0)
 const mesCalendarioOffset = ref(0)
 const nombresDiasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
@@ -1051,10 +1617,32 @@ interface DiaHorarioModal {
 const mostrarModalHorario = ref(false)
 const mostrarModalHorarioIndividual = ref(false)
 const mostrarModalReportes = ref(false)
+const mostrarModalCiclosPagados = ref(false)
+const mesCicloPagoSeleccionado = ref('')
+const fechaReporteSeleccionada = ref(fechaDeHoy)
+const fechaReporteInput = ref<HTMLInputElement | null>(null)
+const fechaReporteEtiqueta = computed(() =>
+  fechaReporteSeleccionada.value.split('-').reverse().join('/')
+)
+const abrirSelectorFechaReporte = () => {
+  const selector = fechaReporteInput.value
+  if (!selector) return
+  try {
+    if (typeof selector.showPicker === 'function') {
+      selector.showPicker()
+      return
+    }
+    selector.click()
+  } catch (error) {
+    console.warn('No se pudo abrir el selector de fecha nativo:', error)
+    selector.focus()
+    selector.click()
+  }
+}
 const busquedaConexion = ref('')
 const estadoConexionActivo = ref<boolean | null>(null)
 const busquedaEventos = ref('')
-const tipoEventoActivo = ref<'entrada_tarde' | 'reanudacion' | 'salida' | 'pausa' | null>(null)
+const tipoEventoActivo = ref<'entrada_tarde' | 'reanudacion' | 'salida' | 'pausa' | 'falto' | null>(null)
 const filtrosEstadoConexion = [
   { estado: true, etiqueta: 'Tarde', clase: 'tarde' },
   { estado: false, etiqueta: 'A tiempo', clase: 'reanudacion' },
@@ -1064,6 +1652,7 @@ const filtrosTipoEvento = [
   { tipo: 'reanudacion', etiqueta: 'Reanudación', clase: 'reanudacion' },
   { tipo: 'salida', etiqueta: 'Salida', clase: 'salida' },
   { tipo: 'pausa', etiqueta: 'Pausa', clase: 'pausa' },
+  { tipo: 'falto', etiqueta: 'Faltó', clase: 'tarde' },
 ] as const
 const empleadoHorarioId = ref('')
 const semanaInicioHorario = ref(fechaDeHoy)
@@ -1098,7 +1687,7 @@ const abrirEditorConexion = (empleadoId: string) => {
   errorEdicionConexion.value = ''
   Object.keys(horasConexionBorrador).forEach((id) => delete horasConexionBorrador[id])
   registrosPendientesDe(empleadoId).forEach((registro) => {
-    const minutosTotales = Math.max(0, Math.round(horasDeRegistro(registro, ahora.value) * 60))
+    const minutosTotales = Math.max(0, Math.floor(horasDeRegistro(registro, ahora.value) * 60))
     horasConexionBorrador[registro.id] = {
       horas: String(Math.floor(minutosTotales / 60)),
       minutos: String(minutosTotales % 60),
@@ -1125,6 +1714,13 @@ const guardarEdicionConexion = async () => {
     !Number.isInteger(minutos) || minutos < 0 || minutos > 59
   )) {
     errorEdicionConexion.value = 'Ingresa horas enteras y minutos entre 0 y 59.'
+    return
+  }
+  if (ajustes.some(({ registro, horas, minutos }) => {
+    const minutosConectados = Math.floor(horasConectadasDeRegistro(registro, ahora.value) * 60)
+    return horas * 60 + minutos > minutosConectados
+  })) {
+    errorEdicionConexion.value = 'El ajuste no puede superar el tiempo realmente conectado.'
     return
   }
 
@@ -1401,8 +1997,11 @@ const cerrarModalHorarioIndividual = () => {
 
 const puedeGuardarHorarioIndividual = computed(() => {
   const horario = horarioIndividual
-  const almuerzoCompleto = !!horario.horaAlmuerzoInicio === !!horario.horaAlmuerzoFin
-  return !!horario.empleadoId && !!horario.fecha && !!horario.horaInicio && !!horario.horaFin && horario.horaFin > horario.horaInicio && almuerzoCompleto
+  return !!horario.empleadoId &&
+    !!horario.fecha &&
+    !!horario.horaInicio &&
+    !!horario.horaFin &&
+    horario.horaFin > horario.horaInicio
 })
 
 const guardarHorarioIndividual = async () => {
@@ -1416,8 +2015,8 @@ const guardarHorarioIndividual = async () => {
     fecha: horario.fecha,
     horaInicio: horario.horaInicio,
     horaFin: horario.horaFin,
-    horaAlmuerzoInicio: horario.horaAlmuerzoInicio || null,
-    horaAlmuerzoFin: horario.horaAlmuerzoFin || null,
+    horaAlmuerzoInicio: null,
+    horaAlmuerzoFin: null,
     libre: false,
     horasExtra: false,
     nota: 'Horario individual',
@@ -1520,6 +2119,58 @@ const turnoDeHoy = computed(() =>
   empleadoActivo.value ? turnoDeHoyDe(empleadoActivo.value.id).value : null
 )
 
+const progresoTurnoHoy = computed(() => {
+  const turno = turnoDeHoy.value
+  if (!turno || turno.libre) return null
+
+  const inicio = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio).getTime()
+  const fin = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+  const duracion = fin - inicio
+  if (!Number.isFinite(inicio) || !Number.isFinite(fin) || duracion <= 0) return null
+
+  const ahoraMs = ahora.value.getTime()
+  const transcurrido = Math.max(0, Math.min(100, ((ahoraMs - inicio) / duracion) * 100))
+  const registro = empleadoActivo.value
+    ? registroDeHoy(empleadoActivo.value.id)
+    : undefined
+  const puntualidad = estadoPuntualidad(registro, turno)
+  const entradaMs = registro?.horaEntrada ? new Date(registro.horaEntrada).getTime() : null
+  const llegadaTarde = !!puntualidad?.tarde && entradaMs !== null && Number.isFinite(entradaMs)
+  const retrasoActivo = entradaMs === null && ahoraMs > inicio + 60_000
+  const tarde = llegadaTarde || retrasoActivo
+  const finRetraso = llegadaTarde && entradaMs !== null
+    ? Math.min(entradaMs, ahoraMs, fin)
+    : retrasoActivo
+      ? Math.min(ahoraMs, fin)
+      : inicio
+  const retraso = tarde
+    ? Math.max(0, Math.min(transcurrido, ((finRetraso - inicio) / duracion) * 100))
+    : 0
+  const minutosTarde = llegadaTarde
+    ? puntualidad?.minutos ?? 0
+    : Math.max(1, Math.floor((ahoraMs - inicio) / 60_000))
+  const estado = llegadaTarde
+    ? `Tarde · ${minutosTarde} min`
+    : retrasoActivo && ahoraMs >= fin
+      ? 'Sin entrada'
+      : retrasoActivo
+        ? `Retraso · ${minutosTarde} min`
+        : ahoraMs < inicio
+          ? 'Próximo turno'
+          : ahoraMs >= fin
+            ? 'Finalizado'
+            : 'En curso'
+
+  return {
+    transcurrido,
+    retraso,
+    pasado: Math.max(0, transcurrido - retraso),
+    restante: Math.max(0, 100 - transcurrido),
+    estado,
+    tarde,
+  }
+})
+
 const ventana = computed(() => ventanaEntrada(turnoDeHoy.value, ahora.value))
 
 const asistenciaActiva = computed(() =>
@@ -1583,7 +2234,422 @@ const semanaUsuario = computed(() =>
   empleadoActivo.value ? turnosSemanaDe(empleadoActivo.value.id).value : []
 )
 
+const horaEnDecimal = (hora: string) => {
+  const [horas, minutos] = hora.split(':').map(Number)
+  return horas + minutos / 60
+}
+
+const formatearHoraCalendario = (hora: number) => `${String(hora).padStart(2, '0')}:00`
+
+const formatearHoraIncidencia = (marca: number) =>
+  new Intl.DateTimeFormat('es-SV', {
+    timeZone: 'America/El_Salvador',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(marca))
+
+type TipoIncidenciaSemana = 'tarde' | 'pausado' | 'salida-temprana' | 'falto'
+const UMBRAL_PAUSA_MS = 60_000
+type TramoCalendarioMs = { inicio: number; fin: number | null }
+type IncidenciaSemana = {
+  tipo: TipoIncidenciaSemana
+  inicio: number
+  fin: number
+  top: number
+  alto: number
+  etiqueta: string
+}
+const combinarTramosConReconexionRapida = (tramos: TramoCalendarioMs[]) => {
+  const combinados: TramoCalendarioMs[] = []
+  for (const tramo of tramos) {
+    const anterior = combinados[combinados.length - 1]
+    if (anterior?.fin !== null && anterior?.fin !== undefined) {
+      const pausaMs = tramo.inicio - anterior.fin
+      if (pausaMs >= 0 && pausaMs < UMBRAL_PAUSA_MS) {
+        anterior.fin = tramo.fin
+        continue
+      }
+    }
+    combinados.push({ ...tramo })
+  }
+  return combinados
+}
+type DetalleCalendarioSemana = {
+  tipo: 'ayuda' | TipoIncidenciaSemana
+  titulo: string
+  subtitulo: string
+}
+type TramoConectadoCalabrio = {
+  id: string
+  inicio: number
+  fin: number
+  top: number
+  alto: number
+}
+
+const detalleCalendarioSemana = ref<DetalleCalendarioSemana | null>(null)
+const abrirAyudaSemana = () => {
+  detalleCalendarioSemana.value = {
+    tipo: 'ayuda',
+    titulo: 'Cómo leer los colores',
+    subtitulo: 'Progreso e incidencias de cada turno',
+  }
+}
+
+const abrirDetalleIncidenciaSemana = (incidencia: IncidenciaSemana, incidencias: IncidenciaSemana[]) => {
+  const titulos: Record<TipoIncidenciaSemana, string> = {
+    tarde: 'Tardanza',
+    pausado: 'Pausa',
+    'salida-temprana': 'Salida temprana',
+    falto: 'Faltó',
+  }
+  const inicio = formatearHoraIncidencia(incidencia.inicio)
+  const fin = formatearHoraIncidencia(incidencia.fin)
+  const formatearDuracion = (duracionMs: number) => {
+    const minutosTotales = Math.max(0, Math.round(duracionMs / 60_000))
+    const horas = Math.floor(minutosTotales / 60)
+    const minutos = minutosTotales % 60
+    return horas > 0 ? `${horas} h ${minutos} min` : `${minutos} min`
+  }
+  const total = formatearDuracion(incidencia.fin - incidencia.inicio)
+  const sumaPausas = formatearDuracion(
+    incidencias
+      .filter((item) => item.tipo === 'pausado')
+      .reduce((suma, item) => suma + item.fin - item.inicio, 0)
+  )
+  const detalle = incidencia.tipo === 'pausado'
+    ? `Desconexión: ${inicio} · Suma de pausas: ${sumaPausas}`
+    : incidencia.tipo === 'salida-temprana'
+      ? `Desconexión: ${inicio} · Total: ${total}`
+    : incidencia.tipo === 'tarde'
+      ? `Entrada: ${fin} · Total: ${total}`
+      : `Horario: ${inicio}–${fin} · Total: ${total}`
+
+  detalleCalendarioSemana.value = {
+    tipo: incidencia.tipo,
+    titulo: titulos[incidencia.tipo],
+    subtitulo: detalle,
+  }
+}
+
+const cerrarDetalleCalendarioSemana = () => {
+  detalleCalendarioSemana.value = null
+}
+
+const progresoTurnoFecha = (
+  fecha: string,
+  turno: TurnoProgramado,
+  empleadoId = empleadoActivo.value?.id ?? ''
+) => {
+  if (turno.libre) return null
+
+  const inicio = combinarFechaHoraCentroamerica(fecha, turno.horaInicio).getTime()
+  const fin = combinarFechaHoraCentroamerica(fecha, turno.horaFin).getTime()
+  const duracion = fin - inicio
+  if (!Number.isFinite(inicio) || !Number.isFinite(fin) || duracion <= 0) return null
+
+  const ahoraMs = ahora.value.getTime()
+  const empleado = empleados.value.find((item) => item.id === empleadoId)
+  if (empleado?.rol === 'administrador') {
+    const transcurrido = fecha < fechaDeHoy
+      ? 100
+      : fecha > fechaDeHoy
+        ? 0
+        : Math.max(0, Math.min(100, ((ahoraMs - inicio) / duracion) * 100))
+    return {
+      transcurrido,
+      retraso: 0,
+      pasado: transcurrido,
+      restante: 100 - transcurrido,
+      estado: 'Sin control de asistencia',
+      tarde: false,
+      falto: false,
+      incidencias: [],
+      sinControlAsistencia: true,
+    }
+  }
+
+  const registro = empleadoId
+    ? registros.value.find((item) => item.empleadoId === empleadoId && item.fecha === fecha)
+    : undefined
+  const puntualidad = estadoPuntualidad(registro, turno)
+  const tramos = registro?.segmentos?.length
+    ? registro.segmentos
+    : registro?.horaEntrada
+      ? [{ inicio: registro.horaEntrada, fin: registro.horaSalida }]
+      : []
+  const tramosValidos = combinarTramosConReconexionRapida(tramos
+    .map((tramo) => ({
+      inicio: new Date(tramo.inicio).getTime(),
+      fin: tramo.fin ? new Date(tramo.fin).getTime() : null,
+    }))
+    .filter((tramo) => Number.isFinite(tramo.inicio))
+    .sort((a, b) => a.inicio - b.inicio))
+  const primeraEntrada = tramosValidos[0]?.inicio ?? null
+  const faltaManual = notificaciones.value.some((notificacion) =>
+    notificacion.tipo === 'falto' &&
+    notificacion.destinatario === 'administrador' &&
+    notificacion.empleadoId === empleadoId &&
+    notificacion.fecha === fecha
+  )
+  const falto = tramosValidos.length === 0 && (
+    faltaManual ||
+    (fecha < fechaDeHoy || (fecha === fechaDeHoy && ahoraMs >= fin))
+  )
+  const llegadaTarde = fecha <= fechaDeHoy &&
+    primeraEntrada !== null &&
+    (puntualidad?.tarde ?? primeraEntrada > inicio + 60_000)
+  const retrasoActivo = fecha === fechaDeHoy &&
+    primeraEntrada === null &&
+    !falto &&
+    ahoraMs > inicio + 60_000
+  const tarde = llegadaTarde || retrasoActivo
+  const transcurrido = fecha < fechaDeHoy
+    ? 100
+    : fecha > fechaDeHoy
+      ? 0
+      : Math.max(0, Math.min(100, ((ahoraMs - inicio) / duracion) * 100))
+  const finRetraso = llegadaTarde && primeraEntrada !== null
+    ? Math.min(primeraEntrada, fin)
+    : retrasoActivo
+      ? Math.min(ahoraMs, fin)
+      : inicio
+  const retraso = tarde
+    ? Math.max(0, Math.min(transcurrido, ((finRetraso - inicio) / duracion) * 100))
+    : 0
+  const incidencias: IncidenciaSemana[] = []
+  const agregarIncidencia = (
+    tipo: TipoIncidenciaSemana,
+    inicioIncidencia: number,
+    finIncidencia: number,
+    texto: string
+  ) => {
+    const inicioVisible = Math.max(inicio, inicioIncidencia)
+    const finVisible = Math.min(fin, finIncidencia)
+    if (finVisible <= inicioVisible) return
+    incidencias.push({
+      tipo,
+      inicio: inicioVisible,
+      fin: finVisible,
+      top: ((inicioVisible - inicio) / duracion) * 100,
+      alto: ((finVisible - inicioVisible) / duracion) * 100,
+      etiqueta: `${texto} ${formatearHoraIncidencia(inicioVisible)}–${formatearHoraIncidencia(finVisible)}`,
+    })
+  }
+
+  if (falto) {
+    agregarIncidencia('falto', inicio, fin, 'Faltó')
+  } else if (llegadaTarde && primeraEntrada !== null) {
+    agregarIncidencia('tarde', inicio, primeraEntrada, 'Tarde')
+  } else if (retrasoActivo) {
+    agregarIncidencia('tarde', inicio, Math.min(ahoraMs, fin), 'Tarde')
+  }
+
+  for (let index = 0; index < tramosValidos.length - 1; index += 1) {
+    const salida = tramosValidos[index].fin
+    const reconexion = tramosValidos[index + 1].inicio
+    if (salida !== null && reconexion - salida >= UMBRAL_PAUSA_MS) {
+      agregarIncidencia('pausado', salida, reconexion, 'Pausado')
+    }
+  }
+
+  const ultimoTramo = tramosValidos[tramosValidos.length - 1]
+  if (ultimoTramo?.fin !== null && ultimoTramo?.fin !== undefined && !registro?.salidaAutomatica) {
+    const salida = ultimoTramo.fin
+    if (fecha === fechaDeHoy && ahoraMs < fin && ahoraMs - salida >= UMBRAL_PAUSA_MS) {
+      agregarIncidencia('pausado', salida, Math.min(ahoraMs, fin), 'Pausado')
+    } else if (fecha <= fechaDeHoy && salida < fin - 60_000) {
+      agregarIncidencia('salida-temprana', salida, fin, 'Salida temprana')
+    }
+  }
+
+  const estado = falto
+    ? 'Faltó'
+    : incidencias.some((incidencia) => incidencia.tipo === 'salida-temprana')
+    ? 'Salida temprana'
+    : incidencias.some((incidencia) => incidencia.tipo === 'pausado')
+      ? 'Pausado'
+      : tarde
+        ? 'Tarde'
+        : fecha > fechaDeHoy
+          ? 'Programado'
+          : fecha < fechaDeHoy || ahoraMs >= fin
+            ? 'Finalizado'
+            : ahoraMs < inicio
+              ? 'Próximo'
+              : 'En curso'
+
+  return {
+    transcurrido,
+    retraso,
+    pasado: Math.max(0, transcurrido - retraso),
+    restante: Math.max(0, 100 - transcurrido),
+    estado,
+    tarde,
+    falto,
+    incidencias,
+    sinControlAsistencia: false,
+  }
+}
+
+const tramosConectadosCalendario = (
+  fecha: string,
+  turno: TurnoProgramado | null,
+  empleadoId: string
+): TramoConectadoCalabrio[] => {
+  if (!turno || turno.libre || !empleadoId || fecha > fechaDeHoy) return []
+  const registro = registros.value.find((item) =>
+    item.empleadoId === empleadoId && item.fecha === fecha
+  )
+  if (!registro || registro.pagado) return []
+
+  const inicioTurno = combinarFechaHoraCentroamerica(fecha, turno.horaInicio).getTime()
+  const finTurno = combinarFechaHoraCentroamerica(fecha, turno.horaFin).getTime()
+  const duracionTurno = finTurno - inicioTurno
+  if (!Number.isFinite(duracionTurno) || duracionTurno <= 0) return []
+
+  const segmentos = registro.segmentos?.length
+    ? registro.segmentos
+    : registro.horaEntrada
+      ? [{ inicio: registro.horaEntrada, fin: registro.horaSalida }]
+      : []
+
+  const segmentosCombinados = combinarTramosConReconexionRapida(
+    segmentos.map((segmento) => ({
+      inicio: new Date(segmento.inicio).getTime(),
+      fin: segmento.fin ? new Date(segmento.fin).getTime() : ahora.value.getTime(),
+    }))
+      .filter((segmento) => Number.isFinite(segmento.inicio) && Number.isFinite(segmento.fin))
+      .sort((a, b) => a.inicio - b.inicio)
+  )
+
+  return segmentosCombinados.flatMap((segmento, index) => {
+    const inicioReal = segmento.inicio
+    const finReal = segmento.fin ?? ahora.value.getTime()
+    const inicio = Math.max(inicioTurno, inicioReal)
+    const fin = Math.min(finTurno, finReal, ahora.value.getTime())
+    if (!Number.isFinite(inicio) || !Number.isFinite(fin) || fin <= inicio) return []
+    return [{
+      id: `${fecha}-${index}-${inicio}`,
+      inicio,
+      fin,
+      top: ((inicio - inicioTurno) / duracionTurno) * 100,
+      alto: ((fin - inicio) / duracionTurno) * 100,
+    }]
+  })
+}
+
+const calcularRangoHorarioSemana = (dias: Array<{ turno: TurnoProgramado | null }>) => {
+  const horarios = dias.flatMap(({ turno }) =>
+    turno && !turno.libre
+      ? [horaEnDecimal(turno.horaInicio), horaEnDecimal(turno.horaFin)]
+      : []
+  )
+
+  if (horarios.length === 0) {
+    return {
+      inicio: 6,
+      duracion: 16,
+      marcas: Array.from({ length: 16 }, (_, index) => index + 6),
+    }
+  }
+
+  let inicio = Math.max(0, Math.floor(Math.min(...horarios)) - 1)
+  let fin = Math.min(24, Math.ceil(Math.max(...horarios)) + 1)
+  if (fin - inicio < 10) {
+    const faltante = 10 - (fin - inicio)
+    inicio = Math.max(0, inicio - Math.ceil(faltante / 2))
+    fin = Math.min(24, fin + Math.floor(faltante / 2))
+    if (fin - inicio < 10) inicio = Math.max(0, fin - 10)
+  }
+
+  const duracion = fin - inicio
+  return {
+    inicio,
+    duracion,
+    marcas: Array.from({ length: duracion }, (_, index) => index + inicio),
+  }
+}
+
+const rangoHorarioSemana = computed(() => calcularRangoHorarioSemana(semanaUsuario.value))
+
+const posicionTurnoSemana = (
+  turno: TurnoProgramado,
+  rango = rangoHorarioSemana.value
+) => {
+  const inicio = Math.max(rango.inicio, horaEnDecimal(turno.horaInicio))
+  const fin = Math.min(rango.inicio + rango.duracion, horaEnDecimal(turno.horaFin))
+  return {
+    top: ((inicio - rango.inicio) / rango.duracion) * 100,
+    alto: ((fin - inicio) / rango.duracion) * 100,
+  }
+}
+
+const calendarioSemanaUsuario = computed(() =>
+  semanaUsuario.value.map((dia) => ({
+    ...dia,
+    progreso: dia.turno ? progresoTurnoFecha(dia.fecha, dia.turno) : null,
+    posicion: dia.turno && !dia.turno.libre ? posicionTurnoSemana(dia.turno) : null,
+  }))
+)
+
+const semanaAdminPersona = computed(() => {
+  const lunes = new Date(`${fechaDeHoy}T00:00:00`)
+  const diaSemana = lunes.getDay()
+  lunes.setDate(lunes.getDate() + (diaSemana === 0 ? -6 : 1 - diaSemana) + semanaAdminPersonaOffset.value * 7)
+  return Array.from({ length: 7 }, (_, index) => {
+    const fechaDia = new Date(lunes)
+    fechaDia.setDate(lunes.getDate() + index)
+    const fecha = formatearFechaLocal(fechaDia)
+    const turno = turnos.value.find((item) =>
+      item.empleadoId === empleadoCalendarioAdminId.value && item.fecha === fecha
+    ) ?? null
+    return { fecha, turno }
+  })
+})
+
+const rangoHorarioAdminPersona = computed(() =>
+  calcularRangoHorarioSemana(semanaAdminPersona.value)
+)
+
+const rangoSemanaAdminPersona = computed(() => {
+  const dias = semanaAdminPersona.value
+  if (dias.length === 0) return ''
+  return `${formatearFecha(dias[0].fecha)} - ${formatearFecha(dias[dias.length - 1].fecha)}`
+})
+
+const calendarioAdminPersonaSemana = computed(() =>
+  semanaAdminPersona.value.map((dia) => ({
+    ...dia,
+    progreso: dia.turno
+      ? progresoTurnoFecha(dia.fecha, dia.turno, empleadoCalendarioAdminId.value)
+      : null,
+    posicion: dia.turno && !dia.turno.libre
+      ? posicionTurnoSemana(dia.turno, rangoHorarioAdminPersona.value)
+      : null,
+    tramosConectados: tramosConectadosCalendario(dia.fecha, dia.turno, empleadoCalendarioAdminId.value),
+  }))
+)
+
+const posicionHoraActual = computed(() => {
+  const rango = rangoHorarioSemana.value
+  const inicioDia = combinarFechaHoraCentroamerica(fechaDeHoy, '00:00').getTime()
+  const horaActual = (ahora.value.getTime() - inicioDia) / 3_600_000
+  if (horaActual < rango.inicio || horaActual > rango.inicio + rango.duracion) return null
+  return ((horaActual - rango.inicio) / rango.duracion) * 100
+})
+
+const posicionHoraActualAdminPersona = computed(() => {
+  const rango = rangoHorarioAdminPersona.value
+  const inicioDia = combinarFechaHoraCentroamerica(fechaDeHoy, '00:00').getTime()
+  const horaActual = (ahora.value.getTime() - inicioDia) / 3_600_000
+  if (horaActual < rango.inicio || horaActual > rango.inicio + rango.duracion) return null
+  return ((horaActual - rango.inicio) / rango.duracion) * 100
+})
+
 const diasSemanaRefs = ref<HTMLElement[]>([])
+const diasAdminPersonaRefs = ref<HTMLElement[]>([])
 const centrarDiaActual = async () => {
   if (typeof window === 'undefined' || window.innerWidth > 900 || vistaCalendario.value !== 'semana') return
   await nextTick()
@@ -1591,14 +2657,56 @@ const centrarDiaActual = async () => {
   diasSemanaRefs.value[indiceHoy]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
 }
 
+const centrarDiaAdminPersona = async () => {
+  if (
+    typeof window === 'undefined' ||
+    window.innerWidth > 900 ||
+    !mostrarModalHorarioPersonalAdmin.value ||
+    semanaAdminPersonaOffset.value !== 0
+  ) return
+  await nextTick()
+  const indiceHoy = semanaAdminPersona.value.findIndex((dia) => dia.fecha === fechaDeHoy)
+  diasAdminPersonaRefs.value[indiceHoy]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
+}
+
 watch([vistaCalendario, semanaUsuario], () => {
   void centrarDiaActual()
 }, { flush: 'post' })
+watch(
+  [mostrarModalHorarioPersonalAdmin, empleadoCalendarioAdminId, semanaAdminPersonaOffset],
+  () => void centrarDiaAdminPersona(),
+  { flush: 'post' }
+)
 
 const turnosAdminFecha = computed(() => turnosDeFecha(fechaCalendarioAdmin.value).value)
 const notificacionesAdmin = computed(() =>
   notificaciones.value.filter((n) => n.destinatario === 'administrador')
 )
+const pausaNotificadaEsVisible = (notificacion: NotificacionHorario) => {
+  const registro = registros.value.find((item) =>
+    item.empleadoId === notificacion.empleadoId && item.fecha === notificacion.fecha
+  )
+  const segmentos = registro?.segmentos ?? []
+  const indice = segmentos.findIndex((segmento) =>
+    !!segmento.fin &&
+    Math.abs(new Date(segmento.fin).getTime() - new Date(notificacion.hora).getTime()) < 1000
+  )
+  if (!registro || indice < 0) return false
+
+  const inicioPausa = new Date(segmentos[indice].fin as string).getTime()
+  const siguiente = segmentos[indice + 1]
+  if (siguiente) {
+    return new Date(siguiente.inicio).getTime() - inicioPausa >= UMBRAL_PAUSA_MS
+  }
+  const turno = turnoParaEvento(notificacion.empleadoId, notificacion.fecha)
+  const finTurno = turno
+    ? combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+    : Number.POSITIVE_INFINITY
+  return registro.fecha === fechaDeHoy &&
+    !registro.salidaAutomatica &&
+    ahora.value.getTime() - inicioPausa >= UMBRAL_PAUSA_MS &&
+    ahora.value.getTime() < finTurno
+}
 const notificacionesUsuario = computed(() => {
   const empleadoId = empleadoActivo.value?.id
   if (!empleadoId) return []
@@ -1609,11 +2717,14 @@ const notificacionesUsuario = computed(() => {
 const tardanzasHoy = computed(() =>
   notificacionesAdmin.value.filter((n) => n.tipo === 'entrada_tarde')
 )
-const reportesEntradaHoy = computed(() =>
-  registrosDeHoyTodos.value
+const reportesEntradaParaFecha = (fecha: string) =>
+  registros.value
+    .filter((registro) => registro.fecha === fecha)
     .map((registro) => {
       const empleado = empleados.value.find((e) => e.id === registro.empleadoId) ?? null
-      const turno = turnoDeHoyDe(registro.empleadoId).value
+      const turno = turnos.value.find((turno) =>
+        turno.empleadoId === registro.empleadoId && turno.fecha === fecha
+      ) ?? null
       const puntualidad = estadoPuntualidad(registro, turno)
       const segmentos = (registro.segmentos ?? []).map((segmento, index) => {
         const inicio = new Date(segmento.inicio)
@@ -1639,7 +2750,7 @@ const reportesEntradaHoy = computed(() =>
     })
     .filter((item) => !!item.empleado)
     .sort((a, b) => (a.registro.horaEntrada ?? '').localeCompare(b.registro.horaEntrada ?? ''))
-)
+const reportesEntradaHoy = computed(() => reportesEntradaParaFecha(fechaDeHoy))
 const normalizarNombreEvento = (nombre: string) =>
   nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
 const reportesEntradaFiltrados = computed(() => {
@@ -1654,10 +2765,112 @@ const limpiarFiltrosConexion = () => {
   estadoConexionActivo.value = null
 }
 
-const eventosJornadaHoy = computed(() =>
-  notificacionesAdmin.value
-    .filter((n) => ['entrada_tarde', 'salida', 'pausa', 'reanudacion'].includes(n.tipo))
-    .sort((a, b) => a.creadaAt.localeCompare(b.creadaAt))
+type EventoJornadaModal = Pick<
+  NotificacionHorario,
+  'id' | 'empleadoId' | 'empleadoNombre' | 'fecha' | 'hora' | 'mensaje' | 'minutos' | 'creadaAt'
+> & {
+  tipo: NotificacionHorario['tipo'] | 'falto'
+}
+type TipoEventoEditable = 'entrada_tarde' | 'pausa' | 'falto'
+
+const mostrarEditorEvento = ref(false)
+const modoEditorEvento = ref<'agregar' | 'editar'>('agregar')
+const eventoSeleccionado = ref<EventoJornadaModal | null>(null)
+const eventoEmpleadoId = ref('')
+const eventoFecha = ref(fechaDeHoy)
+const tipoEditorEvento = ref<TipoEventoEditable>('entrada_tarde')
+const horaEditorEvento = ref('')
+const duracionEditorEvento = ref(0)
+const guardandoEvento = ref(false)
+const errorEditorEvento = ref('')
+
+const eventosJornadaHoy = computed<EventoJornadaModal[]>(() => {
+  const registrosConConexion = new Set(
+    registros.value
+      .filter((registro) =>
+        !!registro.horaEntrada ||
+        !!registro.horaSalida ||
+        !!registro.segmentos?.some((segmento) => !!segmento.inicio)
+      )
+      .map((registro) => `${registro.empleadoId}-${registro.fecha}`)
+  )
+  const faltasManuales = new Set(
+    notificacionesAdmin.value
+      .filter((notificacion) => notificacion.tipo === 'falto')
+      .map((notificacion) => `${notificacion.empleadoId}-${notificacion.fecha}`)
+  )
+  const eventosNotificados: EventoJornadaModal[] = notificacionesAdmin.value
+    .filter((notificacion) =>
+      ['entrada_tarde', 'salida', 'pausa', 'reanudacion', 'falto'].includes(notificacion.tipo) &&
+      (notificacion.tipo !== 'falto' || !registrosConConexion.has(`${notificacion.empleadoId}-${notificacion.fecha}`)) &&
+      (notificacion.tipo !== 'pausa' || pausaNotificadaEsVisible(notificacion))
+    )
+    .map((notificacion) => ({
+      id: notificacion.id,
+      empleadoId: notificacion.empleadoId,
+      empleadoNombre: notificacion.empleadoNombre,
+      fecha: notificacion.fecha,
+      hora: notificacion.hora,
+      mensaje: notificacion.mensaje,
+      minutos: notificacion.minutos,
+      creadaAt: notificacion.creadaAt,
+      tipo: notificacion.tipo,
+    }))
+
+  const ausenciasPorFecha = new Map<string, { turno: TurnoProgramado; fin: Date }>()
+
+  turnos.value.forEach((turno) => {
+    if (
+      turno.libre ||
+      turno.fecha > fechaDeHoy ||
+      !empleados.value.some((empleado) =>
+        empleado.id === turno.empleadoId && empleado.rol !== 'administrador'
+      ) ||
+      registrosConConexion.has(`${turno.empleadoId}-${turno.fecha}`) ||
+      faltasManuales.has(`${turno.empleadoId}-${turno.fecha}`)
+    ) return
+
+    const fin = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin)
+    if (!Number.isFinite(fin.getTime()) || fin.getTime() > ahora.value.getTime()) return
+
+    const finUltimoTurnoDelDia = turnos.value
+      .filter((programado) =>
+        programado.empleadoId === turno.empleadoId &&
+        programado.fecha === turno.fecha &&
+        !programado.libre
+      )
+      .reduce(
+        (ultimoFin, programado) => Math.max(
+          ultimoFin,
+          combinarFechaHoraCentroamerica(programado.fecha, programado.horaFin).getTime()
+        ),
+        0
+      )
+    if (finUltimoTurnoDelDia > ahora.value.getTime()) return
+
+    const clave = `${turno.empleadoId}-${turno.fecha}`
+    const ausenciaExistente = ausenciasPorFecha.get(clave)
+    if (!ausenciaExistente || fin > ausenciaExistente.fin) {
+      ausenciasPorFecha.set(clave, { turno, fin })
+    }
+  })
+
+  const eventosFalta: EventoJornadaModal[] = Array.from(ausenciasPorFecha.values()).map(({ turno, fin }) => ({
+    id: `falto-${turno.empleadoId}-${turno.fecha}`,
+    empleadoId: turno.empleadoId,
+    empleadoNombre: nombreDe(turno.empleadoId),
+    fecha: turno.fecha,
+    hora: fin.toISOString(),
+    mensaje: `No registró entrada durante el turno programado (${turno.horaInicio}–${turno.horaFin}).`,
+    creadaAt: fin.toISOString(),
+    tipo: 'falto',
+  }))
+
+  return [...eventosNotificados, ...eventosFalta]
+    .sort((a, b) => b.creadaAt.localeCompare(a.creadaAt))
+})
+const eventosJornadaSeleccionada = computed(() =>
+  eventosJornadaHoy.value.filter((evento) => evento.fecha === fechaReporteSeleccionada.value)
 )
 const limpiarFiltrosEventos = () => {
   busquedaEventos.value = ''
@@ -1665,16 +2878,801 @@ const limpiarFiltrosEventos = () => {
 }
 const eventosJornadaFiltrados = computed(() => {
   const busqueda = normalizarNombreEvento(busquedaEventos.value.trim())
-  return eventosJornadaHoy.value.filter((evento) =>
+  return eventosJornadaSeleccionada.value.filter((evento) =>
     (!busqueda || normalizarNombreEvento(evento.empleadoNombre).includes(busqueda)) &&
     (!tipoEventoActivo.value || evento.tipo === tipoEventoActivo.value)
   )
 })
+const empleadoEventoNombre = computed(() =>
+  empleados.value.find((empleado) => empleado.id === eventoEmpleadoId.value)?.nombre ?? 'Empleado'
+)
+const empleadosConJornadaEvento = computed(() =>
+  empleados.value
+    .filter((empleado) =>
+      empleado.rol !== 'administrador' && (
+        tipoEditorEvento.value === 'falto'
+          ? turnos.value.some((turno) =>
+              turno.empleadoId === empleado.id &&
+              turno.fecha === eventoFecha.value &&
+              !turno.libre
+            ) &&
+            !registros.value.some((registro) =>
+              registro.empleadoId === empleado.id &&
+              registro.fecha === eventoFecha.value &&
+              (registro.pagado ||
+                !!registro.horaEntrada ||
+                !!registro.horaSalida ||
+                !!registro.segmentos?.some((segmento) => !!segmento.inicio))
+            ) &&
+            !eventosJornadaHoy.value.some((evento) =>
+              evento.empleadoId === empleado.id &&
+              evento.fecha === eventoFecha.value &&
+              evento.tipo === 'falto'
+            )
+          : registros.value.some((registro) =>
+              registro.empleadoId === empleado.id &&
+              registro.fecha === eventoFecha.value &&
+              !registro.pagado &&
+              !!registro.segmentos?.length
+            )
+      )
+    )
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+)
+const registroParaEvento = (empleadoId: string, fecha: string) =>
+  registros.value.find((registro) =>
+    registro.empleadoId === empleadoId && registro.fecha === fecha
+  ) ?? null
+const turnoParaEvento = (empleadoId: string, fecha: string) =>
+  turnos.value.find((turno) =>
+    turno.empleadoId === empleadoId && turno.fecha === fecha && !turno.libre
+  ) ?? null
+const turnoEditorEvento = computed(() =>
+  turnoParaEvento(eventoEmpleadoId.value, eventoFecha.value)
+)
+const buscarPausaEnRegistro = (registro: RegistroJornada, horaPausa: string) => {
+  const segmentos = registro.segmentos ?? []
+  const horaPausaMs = new Date(horaPausa).getTime()
+  const indice = segmentos.findIndex((segmento, index) => {
+    if (!segmento.fin || Math.abs(new Date(segmento.fin).getTime() - horaPausaMs) >= 1000) return false
+    const siguiente = segmentos[index + 1]
+    if (siguiente) {
+      return new Date(siguiente.inicio).getTime() - horaPausaMs >= UMBRAL_PAUSA_MS
+    }
+    const turno = turnoParaEvento(registro.empleadoId, registro.fecha)
+    const finTurno = turno
+      ? combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+      : Number.POSITIVE_INFINITY
+    return registro.fecha === fechaDeHoy &&
+      !registro.salidaAutomatica &&
+      ahora.value.getTime() - horaPausaMs >= UMBRAL_PAUSA_MS &&
+      ahora.value.getTime() < finTurno
+  })
+  if (indice < 0) return null
+  const inicioPausa = new Date(segmentos[indice].fin as string).getTime()
+  const siguiente = segmentos[indice + 1]
+  const finPausa = siguiente ? new Date(siguiente.inicio).getTime() : ahora.value.getTime()
+  if (!Number.isFinite(inicioPausa) || !Number.isFinite(finPausa) || finPausa < inicioPausa) return null
+  return {
+    indiceAnterior: indice,
+    indiceSiguiente: siguiente ? indice + 1 : null,
+    inicioMs: inicioPausa,
+    finMs: finPausa,
+  }
+}
+const tramosConectadosDeRegistro = (segmentos: NonNullable<RegistroJornada['segmentos']>) => {
+  const tramos: Array<{
+    indiceInicio: number
+    indiceFin: number
+    inicioMs: number
+    finMs: number | null
+  }> = []
+
+  segmentos.forEach((segmento, indice) => {
+    const inicioMs = new Date(segmento.inicio).getTime()
+    const finMs = segmento.fin ? new Date(segmento.fin).getTime() : null
+    if (!Number.isFinite(inicioMs) || (finMs !== null && !Number.isFinite(finMs))) return
+
+    const anterior = tramos[tramos.length - 1]
+    if (
+      anterior?.finMs !== null &&
+      anterior?.finMs !== undefined &&
+      inicioMs >= anterior.finMs &&
+      inicioMs - anterior.finMs < UMBRAL_PAUSA_MS
+    ) {
+      anterior.indiceFin = indice
+      anterior.finMs = finMs
+      return
+    }
+
+    tramos.push({
+      indiceInicio: indice,
+      indiceFin: indice,
+      inicioMs,
+      finMs,
+    })
+  })
+
+  return tramos
+}
+const eventoEditable = (evento: EventoJornadaModal) => {
+  if (evento.tipo === 'falto') {
+    const notificacion = notificaciones.value.find((item) =>
+      item.id === evento.id &&
+      item.destinatario === 'administrador' &&
+      item.tipo === 'falto'
+    )
+    const registro = registroParaEvento(evento.empleadoId, evento.fecha)
+    return !!notificacion && !registro?.pagado && !!turnoParaEvento(evento.empleadoId, evento.fecha)
+  }
+  if (evento.tipo !== 'entrada_tarde' && evento.tipo !== 'pausa') return false
+  const registro = registroParaEvento(evento.empleadoId, evento.fecha)
+  if (!registro || registro.pagado || !registro.segmentos?.length) return false
+  if (evento.tipo === 'entrada_tarde') {
+    return !!turnoParaEvento(evento.empleadoId, evento.fecha)
+  }
+  return !!buscarPausaEnRegistro(registro, evento.hora)
+}
+const minutosPausaEvento = (evento: EventoJornadaModal) => {
+  const registro = registroParaEvento(evento.empleadoId, evento.fecha)
+  if (registro) {
+    const pausa = buscarPausaEnRegistro(registro, evento.hora)
+    if (pausa) return Math.floor((pausa.finMs - pausa.inicioMs) / 60000)
+  }
+  return evento.minutos ?? null
+}
+const horaCentroamericaParaInput = (iso: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Guatemala',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso))
+const minutosTardanzaEditor = computed(() => {
+  if (tipoEditorEvento.value !== 'entrada_tarde' || !eventoFecha.value || !horaEditorEvento.value) return 0
+  const turno = turnoParaEvento(eventoEmpleadoId.value, eventoFecha.value)
+  if (!turno) return 0
+  const llegada = combinarFechaHoraCentroamerica(eventoFecha.value, horaEditorEvento.value)
+  const inicioTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio)
+  return Math.max(0, Math.floor((llegada.getTime() - inicioTurno.getTime()) / 60000))
+})
+const abrirAgregarEvento = () => {
+  modoEditorEvento.value = 'agregar'
+  eventoSeleccionado.value = null
+  eventoEmpleadoId.value = ''
+  eventoFecha.value = fechaReporteSeleccionada.value
+  tipoEditorEvento.value = 'entrada_tarde'
+  horaEditorEvento.value = ''
+  duracionEditorEvento.value = 0
+  errorEditorEvento.value = ''
+  mostrarEditorEvento.value = true
+}
+const abrirAgregarEventoEnTramoCalendario = (
+  event: MouseEvent,
+  fecha: string,
+  tramo: TramoConectadoCalabrio
+) => {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement)) return
+  const rect = target.getBoundingClientRect()
+  if (rect.height <= 0) return
+
+  const primerMinuto = Math.floor(tramo.inicio / 60_000) * 60_000 + 60_000
+  const ultimoMinuto = Math.floor(tramo.fin / 60_000) * 60_000 - 120_000
+  if (ultimoMinuto < primerMinuto) return
+
+  const fraccion = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+  const minutoElegido = Math.floor(
+    (tramo.inicio + fraccion * (tramo.fin - tramo.inicio)) / 60_000
+  ) * 60_000
+  const horaSeleccionada = Math.max(primerMinuto, Math.min(ultimoMinuto, minutoElegido))
+  const empleadoId = empleadoCalendarioAdminId.value
+  if (!empleadoId) return
+
+  modoEditorEvento.value = 'agregar'
+  eventoSeleccionado.value = null
+  eventoEmpleadoId.value = empleadoId
+  eventoFecha.value = fecha
+  tipoEditorEvento.value = 'pausa'
+  horaEditorEvento.value = horaCentroamericaParaInput(new Date(horaSeleccionada).toISOString())
+  duracionEditorEvento.value = 0
+  errorEditorEvento.value = ''
+  mostrarEditorEvento.value = true
+}
+const abrirEditorEvento = (evento: EventoJornadaModal) => {
+  if (!eventoEditable(evento)) return
+  modoEditorEvento.value = 'editar'
+  eventoSeleccionado.value = evento
+  eventoEmpleadoId.value = evento.empleadoId
+  eventoFecha.value = evento.fecha
+  tipoEditorEvento.value = evento.tipo as TipoEventoEditable
+  errorEditorEvento.value = ''
+  if (evento.tipo === 'falto') {
+    horaEditorEvento.value = ''
+    duracionEditorEvento.value = 0
+    mostrarEditorEvento.value = true
+    return
+  }
+  const registro = registroParaEvento(evento.empleadoId, evento.fecha)
+  if (!registro) return
+  if (evento.tipo === 'entrada_tarde') {
+    horaEditorEvento.value = horaCentroamericaParaInput(registro.segmentos?.[0]?.inicio ?? evento.hora)
+    duracionEditorEvento.value = evento.minutos ?? 0
+  } else {
+    const pausa = buscarPausaEnRegistro(registro, evento.hora)
+    if (!pausa) return
+    horaEditorEvento.value = horaCentroamericaParaInput(evento.hora)
+    duracionEditorEvento.value = Math.max(0, Math.floor((pausa.finMs - pausa.inicioMs) / 60000))
+  }
+  mostrarEditorEvento.value = true
+}
+const abrirEventoDesdeCalabrio = (
+  incidencia: IncidenciaSemana,
+  incidencias: IncidenciaSemana[],
+  empleadoId: string,
+  fecha: string
+) => {
+  const registro = registroParaEvento(empleadoId, fecha)
+  let evento: EventoJornadaModal | null = null
+  if (registro && !registro.pagado && incidencia.tipo === 'tarde') {
+    const turno = turnoParaEvento(empleadoId, fecha)
+    const primeraEntrada = registro.segmentos?.[0]?.inicio ?? registro.horaEntrada
+    if (turno && primeraEntrada) {
+      const eventoNotificado = eventosJornadaHoy.value.find((item) =>
+        item.empleadoId === empleadoId &&
+        item.fecha === fecha &&
+        item.tipo === 'entrada_tarde' &&
+        eventoEditable(item)
+      )
+      const minutos = Math.max(0, Math.floor(
+        (new Date(primeraEntrada).getTime() -
+          combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio).getTime()) / 60_000
+      ))
+      evento = eventoNotificado ?? {
+        id: `calabrio-tarde-${empleadoId}-${fecha}`,
+        empleadoId,
+        empleadoNombre: nombreDe(empleadoId),
+        fecha,
+        hora: primeraEntrada,
+        mensaje: `Llegada tarde de ${formatearMinutosComoHoras(minutos)}.`,
+        creadaAt: primeraEntrada,
+        tipo: 'entrada_tarde',
+        minutos,
+      }
+    }
+  } else if (registro && !registro.pagado && incidencia.tipo === 'pausado') {
+    const pausa = buscarPausaEnRegistro(registro, new Date(incidencia.inicio).toISOString())
+    if (pausa) {
+      const horaPausa = new Date(pausa.inicioMs).toISOString()
+      const eventoNotificado = eventosJornadaHoy.value.find((item) =>
+        item.empleadoId === empleadoId &&
+        item.fecha === fecha &&
+        item.tipo === 'pausa' &&
+        Math.abs(new Date(item.hora).getTime() - pausa.inicioMs) < 1000 &&
+        eventoEditable(item)
+      )
+      evento = eventoNotificado ?? {
+        id: `calabrio-pausa-${empleadoId}-${fecha}-${pausa.inicioMs}`,
+        empleadoId,
+        empleadoNombre: nombreDe(empleadoId),
+        fecha,
+        hora: horaPausa,
+        mensaje: 'Pausa registrada en la conexión.',
+        creadaAt: horaPausa,
+        tipo: 'pausa',
+        minutos: Math.floor((pausa.finMs - pausa.inicioMs) / 60_000),
+      }
+    }
+  }
+  if (evento && eventoEditable(evento)) {
+    abrirEditorEvento(evento)
+    return
+  }
+  abrirDetalleIncidenciaSemana(incidencia, incidencias)
+}
+const cerrarEditorEvento = () => {
+  mostrarEditorEvento.value = false
+  eventoSeleccionado.value = null
+  errorEditorEvento.value = ''
+}
+const notificacionesRelacionadas = (evento: EventoJornadaModal) =>
+  notificaciones.value.filter((notificacion) =>
+    notificacion.empleadoId === evento.empleadoId &&
+    notificacion.fecha === evento.fecha &&
+    notificacion.tipo === evento.tipo &&
+    (evento.tipo === 'entrada_tarde' || notificacion.hora === evento.hora)
+  )
+const mensajeTardanzaEvento = (destinatario: 'administrador' | 'usuario', empleadoNombre: string, minutos: number, turno: TurnoProgramado) =>
+  destinatario === 'administrador'
+    ? `${empleadoNombre} llegó tarde ${formatearMinutosComoHoras(minutos)} al turno de ${turno.horaInicio} - ${turno.horaFin}.`
+    : `Tu llegada quedó registrada con ${formatearMinutosComoHoras(minutos)} de retraso.`
+const actualizarTardanzaNotificada = (evento: EventoJornadaModal, hora: string, minutos: number, turno: TurnoProgramado) => {
+  const relacionadas = notificacionesRelacionadas(evento)
+  if (minutos === 0) {
+    const ids = new Set(relacionadas.map((notificacion) => notificacion.id))
+    notificaciones.value = notificaciones.value.filter((notificacion) => !ids.has(notificacion.id))
+    return
+  }
+  relacionadas.forEach((notificacion) => {
+    notificacion.hora = hora
+    notificacion.minutos = minutos
+    notificacion.mensaje = mensajeTardanzaEvento(
+      notificacion.destinatario,
+      notificacion.empleadoNombre,
+      minutos,
+      turno
+    )
+  })
+}
+const actualizarPausaNotificada = (
+  evento: EventoJornadaModal,
+  horaReanudacionAnterior: string,
+  horaReanudacionNueva: string,
+  minutos: number
+) => {
+  const relacionadas = notificacionesRelacionadas(evento)
+  const reconexiones = notificaciones.value.filter((notificacion) =>
+    notificacion.empleadoId === evento.empleadoId &&
+    notificacion.fecha === evento.fecha &&
+    notificacion.tipo === 'reanudacion' &&
+    notificacion.hora === horaReanudacionAnterior
+  )
+  if (minutos === 0) {
+    const ids = new Set([...relacionadas, ...reconexiones].map((notificacion) => notificacion.id))
+    notificaciones.value = notificaciones.value.filter((notificacion) => !ids.has(notificacion.id))
+    return
+  }
+  relacionadas.forEach((notificacion) => {
+    notificacion.minutos = minutos
+    notificacion.mensaje = notificacion.destinatario === 'administrador'
+      ? `${notificacion.empleadoNombre} se desconectó temporalmente por ${formatearMinutosComoHoras(minutos)}.`
+      : `Tu jornada quedó en pausa por ${formatearMinutosComoHoras(minutos)}.`
+  })
+  reconexiones.forEach((notificacion) => {
+    notificacion.hora = horaReanudacionNueva
+    notificacion.mensaje = notificacion.destinatario === 'administrador'
+      ? `${notificacion.empleadoNombre} volvió a conectarse a las ${formatearHora(horaReanudacionNueva)}.`
+      : `Volviste a conectarte a las ${formatearHora(horaReanudacionNueva)}.`
+  })
+}
+const agregarNotificacionEvento = (
+  empleadoId: string,
+  empleadoNombre: string,
+  fecha: string,
+  tipo: 'entrada_tarde' | 'pausa' | 'reanudacion' | 'falto',
+  hora: string,
+  mensajeAdministrador: string,
+  mensajeUsuario: string,
+  minutos?: number
+) => {
+  agregarNotificacion({
+    destinatario: 'administrador',
+    empleadoId,
+    empleadoNombre,
+    tipo,
+    fecha,
+    hora,
+    mensaje: mensajeAdministrador,
+    minutos,
+  })
+  agregarNotificacion({
+    destinatario: 'usuario',
+    empleadoId,
+    empleadoNombre,
+    tipo,
+    fecha,
+    hora,
+    mensaje: mensajeUsuario,
+    minutos,
+  })
+}
+const guardarFaltaEvento = async () => {
+  const empleadoId = eventoEmpleadoId.value
+  const fecha = eventoFecha.value
+  const turno = turnoParaEvento(empleadoId, fecha)
+  if (!empleadoId || !turno || fecha > fechaDeHoy) {
+    errorEditorEvento.value = 'Selecciona un empleado con turno programado en una fecha válida.'
+    return
+  }
+  const inicioTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio)
+  if (ahora.value < inicioTurno) {
+    errorEditorEvento.value = 'No se puede marcar una falta antes de que inicie el turno.'
+    return
+  }
+  const registro = registroParaEvento(empleadoId, fecha)
+  if (registro?.pagado) {
+    errorEditorEvento.value = 'No se puede marcar una falta en una jornada pagada.'
+    return
+  }
+  if (
+    registro?.horaEntrada ||
+    registro?.horaSalida ||
+    registro?.segmentos?.some((segmento) => !!segmento.inicio)
+  ) {
+    errorEditorEvento.value = 'No se puede marcar falta porque ya hay conexión registrada en esta jornada.'
+    return
+  }
+  if (eventosJornadaHoy.value.some((evento) =>
+    evento.empleadoId === empleadoId &&
+    evento.fecha === fecha &&
+    evento.tipo === 'falto'
+  )) {
+    errorEditorEvento.value = 'Esta jornada ya está marcada como falta.'
+    return
+  }
+  const empleadoNombre = empleados.value.find((empleado) => empleado.id === empleadoId)?.nombre
+  if (!empleadoNombre) {
+    errorEditorEvento.value = 'No se encontró el empleado seleccionado.'
+    return
+  }
+
+  agregarNotificacionEvento(
+    empleadoId,
+    empleadoNombre,
+    fecha,
+    'falto',
+    inicioTurno.toISOString(),
+    `${empleadoNombre} faltó al turno programado (${turno.horaInicio}–${turno.horaFin}).`,
+    `Se registró tu falta al turno programado (${turno.horaInicio}–${turno.horaFin}).`
+  )
+
+  guardandoEvento.value = true
+  try {
+    await guardarNotificacionesAhora()
+    cerrarEditorEvento()
+  } catch (error) {
+    console.error('No se pudo guardar la falta de la jornada:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo guardar la falta.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
+const horaISOdeEvento = (fecha: string, hora: string) => {
+  if (!/^\d{2}:\d{2}$/.test(hora)) return null
+  const fechaHora = combinarFechaHoraCentroamerica(fecha, hora)
+  return Number.isFinite(fechaHora.getTime()) ? fechaHora.toISOString() : null
+}
+const guardarEvento = async () => {
+  if (guardandoEvento.value) return
+  errorEditorEvento.value = ''
+  if (tipoEditorEvento.value === 'falto') {
+    await guardarFaltaEvento()
+    return
+  }
+  const empleadoId = eventoEmpleadoId.value
+  const fecha = eventoFecha.value
+  const registro = registroParaEvento(empleadoId, fecha)
+  if (!empleadoId || !registro || registro.pagado || !registro.segmentos?.length) {
+    errorEditorEvento.value = 'Selecciona una jornada pendiente con conexión registrada.'
+    return
+  }
+  const horaISO = horaISOdeEvento(fecha, horaEditorEvento.value)
+  if (!horaISO) {
+    errorEditorEvento.value = 'Selecciona una hora válida.'
+    return
+  }
+  const empleadoNombre = empleados.value.find((empleado) => empleado.id === empleadoId)?.nombre
+  if (!empleadoNombre) {
+    errorEditorEvento.value = 'No se encontró el empleado seleccionado.'
+    return
+  }
+
+  if (tipoEditorEvento.value === 'entrada_tarde') {
+    const turno = turnoParaEvento(empleadoId, fecha)
+    const primerTramo = registro.segmentos[0]
+    if (!turno || !primerTramo) {
+      errorEditorEvento.value = 'La tardanza requiere un turno y un primer tramo conectado.'
+      return
+    }
+    const inicioTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio)
+    const finTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin)
+    const nuevaEntrada = new Date(horaISO)
+    const entradaActual = new Date(primerTramo.inicio)
+    const finPrimerTramo = primerTramo.fin ? new Date(primerTramo.fin) : ahora.value
+    if (nuevaEntrada < inicioTurno || nuevaEntrada > finTurno) {
+      errorEditorEvento.value = 'La hora de entrada debe estar entre el inicio y fin del turno.'
+      return
+    }
+    if (nuevaEntrada >= finPrimerTramo) {
+      errorEditorEvento.value = 'La entrada debe ser anterior a la salida o pausa.'
+      return
+    }
+    const evento = eventoSeleccionado.value
+    if (modoEditorEvento.value === 'editar' && evento && nuevaEntrada > entradaActual) {
+      errorEditorEvento.value = 'Solo puedes reducir la tardanza, no aumentarla.'
+      return
+    }
+    if (modoEditorEvento.value === 'agregar') {
+      const yaExiste = notificaciones.value.some((notificacion) =>
+        notificacion.empleadoId === empleadoId &&
+        notificacion.fecha === fecha &&
+        notificacion.tipo === 'entrada_tarde' &&
+        notificacion.destinatario === 'administrador'
+      )
+      if (yaExiste || nuevaEntrada < entradaActual) {
+        errorEditorEvento.value = yaExiste
+          ? 'Ya existe un evento de tardanza para esta jornada; edítalo desde la lista.'
+          : 'La tardanza agregada no puede adelantar la conexión registrada.'
+        return
+      }
+    }
+
+    const minutos = Math.max(0, Math.floor((nuevaEntrada.getTime() - inicioTurno.getTime()) / 60000))
+    if (minutos < 1) {
+      errorEditorEvento.value = 'La tardanza debe durar al menos 1 minuto; usa «Eliminar evento» para quitarla.'
+      return
+    }
+    primerTramo.inicio = horaISO
+    registro.horaEntrada = horaISO
+    if (modoEditorEvento.value === 'editar' && evento) {
+      actualizarTardanzaNotificada(evento, horaISO, minutos, turno)
+    } else if (minutos > 0) {
+      agregarNotificacionEvento(
+        empleadoId,
+        empleadoNombre,
+        fecha,
+        'entrada_tarde',
+        horaISO,
+        mensajeTardanzaEvento('administrador', empleadoNombre, minutos, turno),
+        mensajeTardanzaEvento('usuario', empleadoNombre, minutos, turno),
+        minutos
+      )
+    }
+  } else {
+    if (!Number.isInteger(duracionEditorEvento.value) || duracionEditorEvento.value < 1) {
+      errorEditorEvento.value = 'La pausa debe durar al menos 1 minuto.'
+      return
+    }
+    const inicioPausa = new Date(horaISO).getTime()
+    const finPausa = inicioPausa + duracionEditorEvento.value * 60000
+    const evento = eventoSeleccionado.value
+    if (modoEditorEvento.value === 'agregar') {
+      if (finPausa > ahora.value.getTime()) {
+        errorEditorEvento.value = 'La pausa debe tener duración y finalizar en una hora ya transcurrida.'
+        return
+      }
+      const turno = turnoParaEvento(empleadoId, fecha)
+      const finTurno = turno && !turno.horasExtra
+        ? combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+        : Number.POSITIVE_INFINITY
+      const segmentos = registro.segmentos
+      const tramo = tramosConectadosDeRegistro(segmentos).find((item) => {
+        const finTramo = item.finMs ?? ahora.value.getTime()
+        const finEfectivo = Math.min(finTramo, finTurno)
+        return inicioPausa > item.inicioMs && finPausa < finEfectivo
+      })
+      if (!tramo) {
+        errorEditorEvento.value = 'La pausa debe quedar dentro de un tramo conectado, con al menos 1 minuto de conexión antes y después.'
+        return
+      }
+      const segmentoInicial = segmentos[tramo.indiceInicio]
+      const segmentoFinal = segmentos[tramo.indiceFin]
+      const segmentoPosteriorFin = segmentoFinal.fin
+      segmentos.splice(
+        tramo.indiceInicio,
+        tramo.indiceFin - tramo.indiceInicio + 1,
+        { inicio: segmentoInicial.inicio, fin: horaISO },
+        { inicio: new Date(finPausa).toISOString(), fin: segmentoPosteriorFin }
+      )
+      registro.horaSalida = segmentos[segmentos.length - 1]?.fin ?? null
+      const horaFinISO = new Date(finPausa).toISOString()
+      agregarNotificacionEvento(
+        empleadoId,
+        empleadoNombre,
+        fecha,
+        'pausa',
+        horaISO,
+        `${empleadoNombre} inició una pausa de ${formatearMinutosComoHoras(duracionEditorEvento.value)}.`,
+        `Tu jornada quedó en pausa por ${formatearMinutosComoHoras(duracionEditorEvento.value)}.`,
+        duracionEditorEvento.value
+      )
+      agregarNotificacionEvento(
+        empleadoId,
+        empleadoNombre,
+        fecha,
+        'reanudacion',
+        horaFinISO,
+        `${empleadoNombre} volvió a conectarse a las ${formatearHora(horaFinISO)}.`,
+        `Volviste a conectarte a las ${formatearHora(horaFinISO)}.`
+      )
+    } else if (evento) {
+      const pausa = buscarPausaEnRegistro(registro, evento.hora)
+      if (!pausa) {
+        errorEditorEvento.value = 'No se encontró el tramo de pausa asociado a este evento.'
+        return
+      }
+      const duracionAnteriorMs = pausa.finMs - pausa.inicioMs
+      if (finPausa - pausa.inicioMs > duracionAnteriorMs) {
+        errorEditorEvento.value = 'Solo puedes reducir la duración de la pausa.'
+        return
+      }
+      const finPausaISO = duracionEditorEvento.value === Math.floor(duracionAnteriorMs / 60000)
+        ? new Date(pausa.finMs).toISOString()
+        : new Date(finPausa).toISOString()
+      const pausaActiva = pausa.indiceSiguiente === null
+      const notificacionPausaExistente = notificacionesRelacionadas(evento).length > 0
+      const noCambioDuracionActiva = pausaActiva &&
+        duracionEditorEvento.value === Math.floor(duracionAnteriorMs / 60_000)
+
+      if (!noCambioDuracionActiva) {
+        if (duracionEditorEvento.value === 0) {
+          if (pausaActiva) {
+            const ahoraISO = ahora.value.toISOString()
+            registro.segmentos[pausa.indiceAnterior].fin = ahoraISO
+            registro.horaSalida = ahoraISO
+          } else {
+            const indiceSiguiente = pausa.indiceSiguiente
+            if (indiceSiguiente === null) return
+            registro.segmentos[pausa.indiceAnterior].fin = registro.segmentos[indiceSiguiente].fin
+            registro.segmentos.splice(indiceSiguiente, 1)
+          }
+        } else if (pausaActiva) {
+          const ahoraISO = ahora.value.toISOString()
+          registro.segmentos.splice(pausa.indiceAnterior + 1, 0, {
+            inicio: finPausaISO,
+            fin: ahoraISO,
+          })
+          registro.horaSalida = ahoraISO
+          registro.salidaAutomatica = false
+        } else {
+          const indiceSiguiente = pausa.indiceSiguiente
+          if (indiceSiguiente === null) return
+          registro.segmentos[indiceSiguiente].inicio = finPausaISO
+        }
+        registro.horaSalida = registro.segmentos[registro.segmentos.length - 1]?.fin ?? null
+        actualizarPausaNotificada(
+          evento,
+          new Date(pausa.finMs).toISOString(),
+          finPausaISO,
+          duracionEditorEvento.value
+        )
+      }
+
+      if (pausaActiva && duracionEditorEvento.value > 0 && !noCambioDuracionActiva) {
+        if (!notificacionPausaExistente) {
+          agregarNotificacionEvento(
+            empleadoId,
+            empleadoNombre,
+            fecha,
+            'pausa',
+            evento.hora,
+            `${empleadoNombre} inició una pausa de ${formatearMinutosComoHoras(duracionEditorEvento.value)}.`,
+            `Tu jornada quedó en pausa por ${formatearMinutosComoHoras(duracionEditorEvento.value)}.`,
+            duracionEditorEvento.value
+          )
+        }
+        const existeReanudacion = notificaciones.value.some((notificacion) =>
+          notificacion.empleadoId === empleadoId &&
+          notificacion.fecha === fecha &&
+          notificacion.tipo === 'reanudacion' &&
+          notificacion.hora === finPausaISO
+        )
+        if (!existeReanudacion) {
+          agregarNotificacionEvento(
+            empleadoId,
+            empleadoNombre,
+            fecha,
+            'reanudacion',
+            finPausaISO,
+            `${empleadoNombre} volvió a conectarse a las ${formatearHora(finPausaISO)}.`,
+            `Volviste a conectarte a las ${formatearHora(finPausaISO)}.`
+          )
+        }
+      }
+    }
+  }
+
+  guardandoEvento.value = true
+  try {
+    await Promise.all([guardarRegistrosAhora(), guardarNotificacionesAhora()])
+    cerrarEditorEvento()
+  } catch (error) {
+    console.error('No se pudo guardar el ajuste del evento de jornada:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo guardar el evento.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
+const eliminarEvento = async () => {
+  if (guardandoEvento.value) return
+  const evento = eventoSeleccionado.value
+  const registro = evento ? registroParaEvento(evento.empleadoId, evento.fecha) : null
+  if (evento?.tipo === 'falto' && eventoEditable(evento)) {
+    const relacionadas = notificacionesRelacionadas(evento)
+    if (relacionadas.length === 0) {
+      errorEditorEvento.value = 'No se encontró la marca de falta para eliminar.'
+      return
+    }
+    const ids = new Set(relacionadas.map((notificacion) => notificacion.id))
+    notificaciones.value = notificaciones.value.filter((notificacion) => !ids.has(notificacion.id))
+    guardandoEvento.value = true
+    errorEditorEvento.value = ''
+    try {
+      await guardarNotificacionesAhora()
+      cerrarEditorEvento()
+    } catch (error) {
+      console.error('No se pudo eliminar la falta de la jornada:', error)
+      errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo eliminar la falta.'
+    } finally {
+      guardandoEvento.value = false
+    }
+    return
+  }
+  if (!evento || !registro || !eventoEditable(evento)) {
+    errorEditorEvento.value = 'Este evento ya no se puede eliminar.'
+    return
+  }
+  const segmentos = registro.segmentos
+  if (!segmentos?.length) {
+    errorEditorEvento.value = 'No se encontraron segmentos de conexión para este evento.'
+    return
+  }
+
+  if (evento.tipo === 'entrada_tarde') {
+    const turno = turnoParaEvento(evento.empleadoId, evento.fecha)
+    const primerTramo = segmentos[0]
+    if (!turno || !primerTramo) {
+      errorEditorEvento.value = 'No se encontró el turno o el tramo de conexión.'
+      return
+    }
+    const inicioTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio)
+    const finPrimerTramo = primerTramo.fin ? new Date(primerTramo.fin) : ahora.value
+    if (inicioTurno >= finPrimerTramo) {
+      errorEditorEvento.value = 'No se puede eliminar la tardanza porque el turno ya terminó antes de la conexión.'
+      return
+    }
+    const horaEntrada = inicioTurno.toISOString()
+    primerTramo.inicio = horaEntrada
+    registro.horaEntrada = horaEntrada
+    actualizarTardanzaNotificada(evento, horaEntrada, 0, turno)
+  } else if (evento.tipo === 'pausa') {
+    const pausa = buscarPausaEnRegistro(registro, evento.hora)
+    if (!pausa) {
+      errorEditorEvento.value = 'No se encontró el tramo de pausa asociado al evento.'
+      return
+    }
+    const horaReanudacionAnterior = new Date(pausa.finMs).toISOString()
+    const horaReanudacionNueva = new Date(pausa.inicioMs).toISOString()
+    if (pausa.indiceSiguiente === null) {
+      const ahoraISO = ahora.value.toISOString()
+      segmentos[pausa.indiceAnterior].fin = ahoraISO
+      registro.horaSalida = ahoraISO
+    } else {
+      const indiceSiguiente = pausa.indiceSiguiente
+      segmentos[pausa.indiceAnterior].fin = segmentos[indiceSiguiente].fin
+      segmentos.splice(indiceSiguiente, 1)
+      registro.horaSalida = segmentos[segmentos.length - 1]?.fin ?? null
+    }
+    actualizarPausaNotificada(evento, horaReanudacionAnterior, horaReanudacionNueva, 0)
+  } else {
+    errorEditorEvento.value = 'Este tipo de evento no se puede eliminar desde aquí.'
+    return
+  }
+
+  guardandoEvento.value = true
+  errorEditorEvento.value = ''
+  try {
+    await Promise.all([guardarRegistrosAhora(), guardarNotificacionesAhora()])
+    cerrarEditorEvento()
+  } catch (error) {
+    console.error('No se pudo eliminar el evento de jornada:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo eliminar el evento.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
 const claseTipoEvento = (tipo: string) => {
   if (tipo === 'entrada_tarde') return 'tardanza'
+  if (tipo === 'falto') return 'tardanza'
   if (tipo === 'pausa') return 'pausa'
   if (tipo === 'reanudacion') return 'reanudacion'
   return ''
+}
+const claseFilaEvento = (tipo: EventoJornadaModal['tipo']) => {
+  if (tipo === 'entrada_tarde' || tipo === 'falto') return 'fila-evento-tarde'
+  if (tipo === 'pausa') return 'fila-evento-pausa'
+  if (tipo === 'reanudacion') return 'fila-evento-reanudacion'
+  return 'fila-evento-salida'
 }
 const formatearMinutosComoHoras = (minutos: number) => {
   const total = Math.max(0, Math.floor(minutos))
@@ -1684,7 +3682,7 @@ const formatearMinutosComoHoras = (minutos: number) => {
   if (minutosRestantes === 0) return `${horas} h`
   return `${horas} h ${minutosRestantes} min`
 }
-const textoEventoJornada = (evento: (typeof eventosJornadaHoy.value)[number]) =>
+const textoEventoJornada = (evento: EventoJornadaModal) =>
   evento.mensaje.replace(/(\d+)\s*min\b/gi, (_coincidencia, minutos: string) =>
     formatearMinutosComoHoras(Number(minutos))
   )
@@ -2049,17 +4047,133 @@ const estadoJornadaAdmin = (empleadoId: string) => {
   }
 
   if (registro && salidaMarcada(empleadoId) && turnoSigueVigente(turno, ahora.value)) {
-    return { texto: 'Pausado', clase: 'amarillo', accion: 'Reanudar', modo: 'reconectar' }
+    return { texto: 'Pausado', clase: 'naranja', accion: 'Reanudar', modo: 'reconectar' }
   }
 
   const tarde = ahoraMs > inicio + 60 * 1000
   return {
-    texto: tarde ? 'Con retraso' : 'Pendiente',
+    texto: tarde ? 'Tarde' : 'Pendiente',
     clase: tarde ? 'rojo' : 'gris',
     accion: 'Conectar',
     modo: 'conectar',
   }
 }
+
+const textoEstadoJornadaAdmin = (empleadoId: string) => {
+  const estado = estadoJornadaAdmin(empleadoId)
+  const registro = registroDeHoy(empleadoId)
+  let inicioEstadoMs: number | null = null
+
+  if (estado.modo === 'desconectar') {
+    const segmentoAbierto = [...(registro?.segmentos ?? [])].reverse().find((segmento) => !segmento.fin)
+    const inicio = segmentoAbierto?.inicio ?? registro?.horaEntrada
+    if (inicio) inicioEstadoMs = new Date(inicio).getTime()
+  } else if (estado.modo === 'reconectar') {
+    const ultimoSegmentoCerrado = [...(registro?.segmentos ?? [])].reverse().find((segmento) => !!segmento.fin)
+    const salida = ultimoSegmentoCerrado?.fin ?? registro?.horaSalida
+    if (salida) inicioEstadoMs = new Date(salida).getTime()
+  } else if (estado.texto === 'Tarde') {
+    const turno = turnoDeHoyDe(empleadoId).value
+    if (turno) {
+      inicioEstadoMs = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio).getTime() + 60_000
+    }
+  }
+
+  if (inicioEstadoMs === null || !Number.isFinite(inicioEstadoMs)) return estado.texto
+
+  const segundos = Math.max(0, Math.floor((ahora.value.getTime() - inicioEstadoMs) / 1000))
+  const horas = String(Math.floor(segundos / 3600)).padStart(2, '0')
+  const minutos = String(Math.floor((segundos % 3600) / 60)).padStart(2, '0')
+  const segundosRestantes = String(segundos % 60).padStart(2, '0')
+  return `${estado.texto} · ${horas}:${minutos}:${segundosRestantes}`
+}
+
+const empleadosOrdenadosConexion = computed(() =>
+  [...empleados.value].sort((a, b) => {
+    const prioridad = (empleadoId: string) => {
+      const estado = estadoJornadaAdmin(empleadoId)
+      if (estado.texto === 'Conectado') return 0
+      return estado.modo === 'bloqueado' ? 2 : 1
+    }
+
+    return (
+      prioridad(a.id) - prioridad(b.id) ||
+      a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }) ||
+      a.id.localeCompare(b.id)
+    )
+  })
+)
+
+const empleadosOrdenadosCalabrio = computed(() =>
+  [...empleados.value].sort((a, b) =>
+    a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }) ||
+    a.id.localeCompare(b.id)
+  )
+)
+
+const empleadosOrdenadosNomina = computed(() => {
+  const ahoraActual = ahora.value
+  return [...empleados.value].sort((a, b) => {
+    const minutosA = Math.round(horasPendientesDe(a.id, ahoraActual) * 60)
+    const minutosB = Math.round(horasPendientesDe(b.id, ahoraActual) * 60)
+    return (
+      minutosB - minutosA ||
+      a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }) ||
+      a.id.localeCompare(b.id)
+    )
+  })
+})
+
+const pagosCiclosOrdenados = computed(() =>
+  [...pagos.value]
+    .sort((a, b) => b.fecha.localeCompare(a.fecha))
+    .map((pago) => ({
+      ...pago,
+      mes: mesDeFechaPago(pago.fecha),
+      empleadoNombre: empleados.value.find((empleado) => empleado.id === pago.empleadoId)?.nombre
+        ?? 'Personal eliminado',
+    }))
+)
+
+const mesDeFechaPago = (fecha: string) => {
+  const partes = new Intl.DateTimeFormat('en', {
+    year: 'numeric',
+    month: '2-digit',
+    timeZone: 'America/El_Salvador',
+  }).formatToParts(new Date(fecha))
+  const anio = partes.find((parte) => parte.type === 'year')?.value
+  const mes = partes.find((parte) => parte.type === 'month')?.value
+  return anio && mes ? `${anio}-${mes}` : ''
+}
+
+const pagosMesSeleccionado = computed(() =>
+  pagosCiclosOrdenados.value.filter((pago) => pago.mes === mesCicloPagoSeleccionado.value)
+)
+const totalNominaMesSeleccionado = computed(() =>
+  pagosMesSeleccionado.value.reduce((total, pago) => total + pago.monto, 0)
+)
+const nombreMesCicloPago = computed(() => {
+  if (!mesCicloPagoSeleccionado.value) return 'Selecciona un mes'
+  return new Intl.DateTimeFormat('es-SV', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'America/El_Salvador',
+  }).format(new Date(`${mesCicloPagoSeleccionado.value}-01T12:00:00`))
+})
+const abrirModalCiclosPagados = () => {
+  if (!mesCicloPagoSeleccionado.value) {
+    mesCicloPagoSeleccionado.value =
+      pagosCiclosOrdenados.value[0]?.mes ?? fechaDeHoy.slice(0, 7)
+  }
+  mostrarModalCiclosPagados.value = true
+}
+
+const formatearFechaHoraPago = (fecha: string) =>
+  new Intl.DateTimeFormat('es-SV', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'America/El_Salvador',
+  }).format(new Date(fecha))
 
 const alternarConexionAdmin = (empleadoId: string) => {
   const estado = estadoJornadaAdmin(empleadoId)
@@ -2336,6 +4450,22 @@ const montoHoyEnVivo = computed(() => {
   gap: 10px;
 }
 
+.btn-ciclos-pagados {
+  border: 1px solid rgba(18, 58, 102, 0.18);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: #edf4fa;
+  color: #123a66;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-ciclos-pagados:hover {
+  background: #dceaf6;
+}
+
 .card-title {
   display: flex;
   align-items: center;
@@ -2414,6 +4544,26 @@ const montoHoyEnVivo = computed(() => {
   background: #eef4fa;
 }
 
+.empleado-item.estado-verde {
+  background: rgba(22, 163, 74, 0.24);
+  box-shadow: inset 5px 0 #15803d;
+}
+
+.empleado-item.estado-naranja {
+  background: rgba(249, 115, 22, 0.24);
+  box-shadow: inset 5px 0 #ea580c;
+}
+
+.empleado-item.estado-gris {
+  background: rgba(148, 163, 184, 0.28);
+  box-shadow: inset 5px 0 #64748b;
+}
+
+.empleado-item.estado-rojo {
+  background: rgba(220, 38, 38, 0.22);
+  box-shadow: inset 5px 0 #b91c1c;
+}
+
 .empleado-info {
   flex: 1;
   display: flex;
@@ -2455,16 +4605,6 @@ const montoHoyEnVivo = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.empleado-rol-chip {
-  align-self: flex-start;
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: #4a627e;
-  background: rgba(74, 98, 126, 0.1);
-  padding: 2px 8px;
-  border-radius: 999px;
 }
 
 .empleado-pago {
@@ -2525,9 +4665,9 @@ const montoHoyEnVivo = computed(() => {
   color: #64748b;
 }
 
-.badge-jornada.amarillo {
-  background: rgba(245, 158, 11, 0.16);
-  color: #b45309;
+.badge-jornada.naranja {
+  background: rgba(249, 115, 22, 0.16);
+  color: #c2410c;
 }
 
 .btn-estado-admin {
@@ -2557,8 +4697,8 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .btn-estado-admin.modo-desconectar {
-  background: rgba(220, 38, 38, 0.12);
-  color: #b91c1c;
+  background: #dc2626;
+  color: #ffffff;
 }
 
 .btn-estado-admin.modo-bloqueado {
@@ -2947,6 +5087,497 @@ const montoHoyEnVivo = computed(() => {
   font-size: 0.88rem;
 }
 
+.usuario-semana-scroll {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.usuario-semana-calendario {
+  min-width: 760px;
+}
+
+.usuario-semana-cabecera,
+.usuario-semana-cuerpo {
+  display: grid;
+  grid-template-columns: 58px repeat(7, minmax(0, 1fr));
+}
+
+.usuario-semana-eje-cabecera {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.usuario-semana-dia-cabecera {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 3px 6px;
+  padding: 9px 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.08);
+  color: #475569;
+  text-align: center;
+}
+
+.usuario-semana-dia-cabecera > strong {
+  color: #334155;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
+.usuario-semana-dia-cabecera.hoy {
+  border-color: #16a34a;
+  background: #f0fdf4;
+  box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.16), 0 3px 8px rgba(22, 101, 52, 0.12);
+}
+
+.usuario-semana-dia-cabecera.futuro {
+  border-color: #bbf7d0;
+  background: #f7fef9;
+}
+
+.usuario-semana-turno-programado {
+  display: grid;
+  width: 100%;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 5px 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.usuario-semana-turno-hora {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.usuario-semana-turno-hora small {
+  color: #475569;
+  font-size: 0.53rem;
+  font-weight: 700;
+}
+
+.usuario-semana-turno-hora strong {
+  color: #0f172a;
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.usuario-semana-turno-programado.sin-horario {
+  display: block;
+  padding: 6px 3px;
+  border-style: dashed;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.usuario-semana-dia-cabecera.futuro .usuario-semana-turno-programado:not(.sin-horario) {
+  border-color: #86efac;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.usuario-semana-dia-cabecera > span {
+  font-size: 0.68rem;
+  color: #64748b;
+}
+
+.usuario-semana-dia-cabecera.hoy > strong,
+.usuario-semana-dia-cabecera.hoy > span {
+  color: #15803d;
+}
+
+.usuario-semana-cuerpo {
+  position: relative;
+}
+
+.usuario-semana-eje {
+  position: relative;
+  height: 100%;
+  color: #64748b;
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.usuario-semana-eje span {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.usuario-semana-columna {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid #e2e8f0;
+  background: #fff;
+}
+
+.usuario-semana-columna.hoy {
+  background: #f8fff9;
+}
+
+.usuario-semana-linea {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid #edf1f5;
+  pointer-events: none;
+}
+
+.usuario-semana-turno {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  min-height: 38px;
+  overflow: visible;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+.usuario-semana-progreso {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.usuario-semana-segmento {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  transition: height 0.35s ease;
+}
+
+.usuario-semana-segmento.retraso {
+  background: #dc2626;
+}
+
+.usuario-semana-segmento.pasado {
+  background: #cbd5e1;
+}
+
+.usuario-semana-segmento.restante {
+  background: #bbf7d0;
+}
+
+.usuario-semana-agregar-evento {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: crosshair;
+  appearance: none;
+}
+
+.usuario-semana-agregar-evento:hover {
+  background: rgba(22, 163, 74, 0.12);
+}
+
+.usuario-semana-agregar-evento:focus-visible {
+  z-index: 3;
+  outline: 2px solid #0f172a;
+  outline-offset: -2px;
+}
+
+.usuario-semana-progreso.sin-control-asistencia .usuario-semana-segmento {
+  background: #a16207;
+}
+
+.usuario-semana-incidencia {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  font-size: 0.54rem;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+  transition: filter 0.15s ease;
+}
+
+.usuario-semana-incidencia span {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% + 20px);
+  padding: 1px 3px;
+  transform: translate(-50%, calc(-100% - 2px));
+  border-radius: 3px;
+  background: inherit;
+  color: #fff;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.usuario-semana-incidencia:hover {
+  filter: brightness(0.82);
+}
+
+.usuario-semana-incidencia:focus-visible {
+  z-index: 3;
+  outline: 2px solid #0f172a;
+  outline-offset: -2px;
+}
+
+.usuario-semana-incidencia.tarde,
+.usuario-semana-incidencia.salida-temprana,
+.usuario-semana-incidencia.falto {
+  background: #dc2626;
+}
+
+.usuario-semana-incidencia.pausado {
+  background: #f97316;
+}
+
+.usuario-semana-ahora {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  left: 0;
+  border-top: 2px solid #ef4444;
+  pointer-events: none;
+}
+
+.usuario-semana-ahora::before {
+  position: absolute;
+  top: -5px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  content: '';
+}
+
+.usuario-semana-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 10px 0 0 58px;
+  color: #64748b;
+  font-size: 0.7rem;
+}
+
+.usuario-semana-leyenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.usuario-semana-leyenda i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.usuario-semana-leyenda i.restante {
+  background: #22c55e;
+}
+
+.usuario-semana-leyenda i.pasado {
+  background: #a7b0be;
+}
+
+.usuario-semana-leyenda i.retraso {
+  background: #ef4444;
+}
+
+.usuario-semana-leyenda i.pausado {
+  background: #f97316;
+}
+
+.usuario-semana-leyenda i.administracion {
+  background: #a16207;
+}
+
+.usuario-semana-ayuda {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid #94a3b8;
+  border-radius: 50%;
+  background: #fff;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.usuario-semana-ayuda:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.calendario-ayuda-contenido {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.calendario-ayuda-icono {
+  font-weight: 900;
+}
+
+.calendario-ayuda-lista {
+  display: grid;
+  gap: 12px;
+}
+
+.calendario-ayuda-item,
+.calendario-incidencia-detalle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #334155;
+}
+
+.calendario-ayuda-item > i,
+.calendario-incidencia-detalle > i {
+  display: block;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 4px;
+}
+
+.calendario-ayuda-item > i.restante {
+  background: #86efac;
+}
+
+.calendario-ayuda-item > i.pasado {
+  background: #a7b0be;
+}
+
+.calendario-ayuda-item > i.retraso,
+.calendario-incidencia-detalle.tarde > i,
+.calendario-incidencia-detalle.salida-temprana > i,
+.calendario-incidencia-detalle.falto > i {
+  background: #dc2626;
+}
+
+.calendario-ayuda-item > i.pausado,
+.calendario-incidencia-detalle.pausado > i {
+  background: #f97316;
+}
+
+.calendario-ayuda-item > i.hora-actual {
+  height: 3px;
+  margin-top: 9px;
+  border-radius: 0;
+  background: #ef4444;
+}
+
+.calendario-ayuda-item > i.administracion {
+  background: #a16207;
+}
+
+.calendario-ayuda-item strong {
+  font-size: 0.84rem;
+}
+
+.calendario-ayuda-item p,
+.calendario-incidencia-detalle p {
+  display: block;
+  margin: 3px 0 0;
+  color: #64748b;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.calendario-incidencia-detalle {
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.calendario-incidencia-detalle > div {
+  min-width: 0;
+}
+
+.usuario-turno-progreso {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  margin-top: 3px;
+}
+
+.usuario-turno-progreso-estado {
+  color: #15803d;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.usuario-turno-progreso-estado.tarde {
+  color: #b91c1c;
+}
+
+.usuario-turno-progreso-barra {
+  display: flex;
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.usuario-turno-progreso-segmento {
+  display: block;
+  flex: 0 0 auto;
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.usuario-turno-progreso-segmento.retraso {
+  background: #ef4444;
+}
+
+.usuario-turno-progreso-segmento.pasado {
+  background: #a7b0be;
+}
+
+.usuario-turno-progreso-segmento.restante {
+  background: #22c55e;
+}
+
 /* ── Chip "Hoy" reutilizable ── */
 .chip-hoy {
   align-self: flex-start;
@@ -2985,6 +5616,19 @@ const montoHoyEnVivo = computed(() => {
   color: #0a1f38;
 }
 
+.modal-editor-evento {
+  --width: min(560px, calc(100vw - 24px));
+  --border-radius: 24px;
+  --backdrop-opacity: 0.52;
+}
+
+.modal-editor-evento::part(content) {
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 24px;
+  box-shadow: 0 24px 70px rgba(10, 31, 56, 0.24);
+}
+
 .horario-individual-contenido {
   width: min(520px, calc(100vw - 24px));
   max-height: 92vh;
@@ -2998,10 +5642,101 @@ const montoHoyEnVivo = computed(() => {
   gap: 16px;
 }
 
+.calendario-admin-persona-modal {
+  --width: min(1120px, calc(100vw - 24px));
+}
+
+.calendario-admin-persona-contenido {
+  width: min(1120px, calc(100vw - 24px));
+  max-height: 92vh;
+}
+
+.calendario-admin-persona-selector {
+  display: grid;
+  grid-template-columns: minmax(90px, 160px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: #334155;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.calendario-admin-persona-selector .input-select {
+  width: 100%;
+}
+
+.calendario-admin-persona-vacio {
+  padding: 18px 12px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  color: #64748b;
+  text-align: center;
+}
+
+.calendario-admin-persona-scroll {
+  max-height: 68vh;
+}
+
 .horario-individual-contenido .input-select {
   background: #f5f9fc !important;
   color: #0a1f38 !important;
   color-scheme: light;
+}
+
+.evento-editor-contenido {
+  width: min(560px, calc(100vw - 24px));
+  padding: 24px;
+  gap: 18px;
+  background: linear-gradient(155deg, #ffffff 0%, #fbfdff 58%, #f3f7fb 100%) !important;
+}
+
+.evento-editor-header {
+  padding: 16px;
+  margin: -4px -4px 0;
+  border: 1px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 16%, #ffffff);
+  border-radius: 18px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--app-shell-header-color, #072346) 10%, #ffffff),
+    #ffffff 74%
+  );
+}
+
+.evento-editor-header .modal-header-icon {
+  color: #ffffff;
+  background: var(--app-shell-header-color, #072346);
+  border-color: transparent;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--app-shell-header-color, #072346) 24%, transparent);
+}
+
+.evento-editor-contenido > .horario-individual-ayuda {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #e1e9f0;
+  border-left: 3px solid var(--app-shell-header-color, #072346);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 5%, #ffffff);
+  color: #50657a;
+  line-height: 1.5;
+}
+
+.evento-editor-contenido .evento-edicion-campos > label {
+  gap: 7px;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.evento-editor-contenido .input-select {
+  min-height: 44px;
+  border-color: #dbe5ed;
+  border-radius: 12px;
+  background: #ffffff !important;
+}
+
+.evento-editor-contenido .input-select:focus {
+  border-color: var(--app-shell-header-color, #072346);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-shell-header-color, #072346) 15%, transparent);
 }
 
 .horario-modal-contenido {
@@ -3232,11 +5967,9 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .reportes-modal-contenido {
-  max-width: 980px;
-  width: min(980px, calc(100vw - 28px));
-  max-height: 90vh;
-  height: fit-content;
-  overflow: auto;
+  width: min(1280px, calc(100vw - 24px));
+  height: min(880px, 90vh);
+  overflow: hidden;
   background: linear-gradient(180deg, #ffffff 0%, #f7fafc 100%);
   padding: 22px;
   display: flex;
@@ -3245,17 +5978,16 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .modal-reportes {
-  --width: min(980px, calc(100vw - 28px));
-  --height: fit-content;
+  --width: min(1280px, calc(100vw - 24px));
+  --height: min(880px, 90vh);
   --min-height: 0;
   --border-radius: 22px;
   --backdrop-opacity: 0.42;
 }
 
 .modal-reportes::part(content) {
-  height: fit-content;
+  height: min(880px, 90vh);
   min-height: 0;
-  max-height: 90vh;
   display: flex;
 }
 
@@ -3263,10 +5995,160 @@ const montoHoyEnVivo = computed(() => {
   width: 100%;
 }
 
+.modal-ciclos-pagados {
+  --width: min(900px, calc(100vw - 24px));
+  --height: auto;
+  --min-height: 0;
+  --max-height: 90vh;
+  --border-radius: 22px;
+  --backdrop-opacity: 0.42;
+}
+
+.modal-ciclos-pagados::part(content) {
+  height: auto;
+  min-height: 0;
+  max-height: 90vh;
+  display: flex;
+}
+
+.ciclos-pagados-contenido {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-height: 88vh;
+  padding: 22px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ffffff 0%, #f7fafc 100%);
+}
+
+.ciclos-pagados-resumen {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr);
+  gap: 12px;
+}
+
+.ciclos-pagados-resumen label,
+.ciclos-pagados-resumen article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 14px;
+  border: 1px solid rgba(18, 58, 102, 0.1);
+  border-radius: 12px;
+  background: #f5f9fc;
+  color: #45627e;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.ciclos-pagados-resumen label {
+  flex-wrap: wrap;
+}
+
+.ciclos-pagados-resumen input {
+  min-height: 36px;
+  max-width: 180px;
+  padding: 5px 8px;
+  border: 1px solid #d9e3ec;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #173b5f;
+  font: inherit;
+}
+
+.ciclos-pagados-resumen article strong {
+  color: #15803d;
+  font-size: 1.15rem;
+  white-space: nowrap;
+}
+
+.ciclos-pagados-tabla-contenedor {
+  width: 100%;
+  max-height: 65vh;
+}
+
+.ciclos-pagados-tabla th:first-child {
+  width: auto;
+}
+
+.ciclos-pagados-tabla th,
+.ciclos-pagados-tabla td {
+  vertical-align: middle;
+}
+
+.ciclos-pagados-tabla {
+  min-width: 620px;
+}
+
+.ciclo-pago-monto {
+  color: #15803d;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 .reportes-modal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
   gap: 12px;
+}
+
+.reporte-fecha-boton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid #d9e3ec;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #315f8d;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.reporte-fecha-control {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.reporte-fecha-control .reporte-fecha-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.reporte-fecha-boton ion-icon,
+.reporte-fecha-boton span {
+  pointer-events: none;
+}
+
+.reporte-fecha-boton ion-icon {
+  font-size: 1rem;
+}
+
+.reporte-fecha-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .reporte-panel {
@@ -3276,6 +6158,8 @@ const montoHoyEnVivo = computed(() => {
   padding: 14px;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
   gap: 10px;
 }
 
@@ -3363,6 +6247,220 @@ const montoHoyEnVivo = computed(() => {
   box-shadow: 0 0 0 2px #ffffff, 0 0 0 3px currentColor;
 }
 
+.reporte-evento-agregar,
+.reporte-evento-editar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.reporte-evento-agregar {
+  margin-top: 12px;
+  background: linear-gradient(135deg, #123a66, #1d5688);
+  color: #ffffff;
+  box-shadow: 0 5px 13px rgba(18, 58, 102, 0.2);
+}
+
+.reporte-evento-agregar ion-icon {
+  font-size: 17px;
+}
+
+.reporte-evento-editar {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-color: #d7e3ed;
+  background: #f5f9fc;
+  color: #18476f;
+  font-size: 0.73rem;
+  white-space: nowrap;
+}
+
+.reporte-evento-editar ion-icon {
+  font-size: 15px;
+}
+
+.reporte-evento-agregar:hover,
+.reporte-evento-editar:hover {
+  transform: translateY(-1px);
+}
+
+.reporte-evento-agregar:hover {
+  box-shadow: 0 7px 16px rgba(18, 58, 102, 0.25);
+}
+
+.reporte-evento-editar:hover {
+  border-color: #a9bfd2;
+  background: #eaf2f8;
+}
+
+.reporte-evento-agregar:focus-visible,
+.reporte-evento-editar:focus-visible {
+  outline: 3px solid rgba(59, 130, 196, 0.32);
+  outline-offset: 2px;
+}
+
+.evento-edicion-campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+.evento-edicion-campos > label {
+  display: grid;
+  gap: 6px;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.evento-turno-programado {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 20%, #ffffff);
+  border-radius: 14px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--app-shell-header-color, #072346) 8%, #ffffff),
+    #ffffff
+  );
+  color: var(--app-shell-header-color, #072346);
+}
+
+.evento-turno-programado > ion-icon {
+  flex: 0 0 auto;
+  box-sizing: content-box;
+  padding: 9px;
+  border-radius: 11px;
+  background: #ffffff;
+  color: var(--app-shell-header-color, #072346);
+  font-size: 18px;
+  box-shadow: 0 2px 6px rgba(18, 58, 102, 0.1);
+}
+
+.evento-turno-programado > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.evento-turno-programado span {
+  color: #61778c;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.evento-turno-programado strong {
+  color: var(--app-shell-header-color, #072346);
+  font-size: 0.98rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+
+.evento-edicion-resumen {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.evento-editor-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff5f5, #fffafa);
+  color: #a92828;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.evento-editor-error ion-icon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  font-size: 18px;
+}
+
+.evento-editor-acciones {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1.2fr);
+  gap: 9px;
+  margin-top: 2px;
+}
+
+.evento-editor-acciones:not(.modo-edicion) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+}
+
+.evento-editor-acciones ion-button {
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  --border-radius: 12px;
+  --padding-start: 12px;
+  --padding-end: 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.evento-editor-cancelar {
+  --background: #ffffff;
+  --background-hover: #f1f5f9;
+  --color: #475569;
+  --border-color: #d7e0e8;
+  --border-width: 1px;
+  --border-style: solid;
+}
+
+.evento-editor-eliminar {
+  --background: #fff5f5;
+  --background-hover: #fee2e2;
+  --color: #b42318;
+  --border-color: #fecaca;
+  --border-width: 1px;
+  --border-style: solid;
+}
+
+.evento-editor-guardar {
+  --background: var(--app-shell-header-color, #072346);
+  --background-hover: color-mix(in srgb, var(--app-shell-header-color, #072346) 82%, black);
+  --color: #ffffff;
+  --box-shadow: 0 6px 16px color-mix(in srgb, var(--app-shell-header-color, #072346) 24%, transparent);
+}
+
+.evento-editor-acciones ion-button::part(native) {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.evento-editor-acciones ion-button:hover:not([disabled])::part(native) {
+  transform: translateY(-1px);
+}
+
+.evento-editor-acciones ion-button:focus-visible::part(native) {
+  box-shadow: 0 0 0 3px rgba(59, 130, 196, 0.28);
+}
+
+.evento-editor-acciones ion-button[disabled] {
+  opacity: 0.65;
+}
+
 .filtro-evento-tarde {
   background: #fee2e2;
   color: #b91c1c;
@@ -3384,7 +6482,8 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .reporte-tabla-contenedor {
-  max-height: min(44vh, 420px);
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   border: 1px solid rgba(10, 31, 56, 0.08);
   border-radius: 12px;
@@ -3394,7 +6493,8 @@ const montoHoyEnVivo = computed(() => {
 .reporte-tabla {
   width: 100%;
   table-layout: fixed;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0 8px;
   text-align: left;
 }
 
@@ -3434,6 +6534,47 @@ const montoHoyEnVivo = computed(() => {
 
 .reporte-tabla tbody tr:nth-child(even) {
   background: #fbfcfe;
+}
+
+.reporte-tabla tbody tr.fila-evento-tarde {
+  color: #ffffff;
+}
+
+.reporte-tabla tbody tr.fila-evento-tarde > * {
+  border: 0;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.reporte-tabla tbody tr.fila-evento-tarde > :first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.reporte-tabla tbody tr.fila-evento-tarde > :last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+.reporte-tabla tbody tr.fila-evento-tarde .reporte-evento-tipo {
+  background: #991b1b;
+  color: #ffffff;
+}
+
+.reporte-tabla tbody tr.fila-evento-tarde .reporte-tabla-mensaje,
+.reporte-tabla tbody tr.fila-evento-tarde .reporte-tabla-horas,
+.reporte-tabla tbody tr.fila-evento-tarde .reporte-empleado {
+  color: #ffffff;
+}
+
+.reporte-tabla tbody tr.fila-evento-pausa {
+  background: rgba(249, 115, 22, 0.22);
+}
+
+.reporte-tabla tbody tr.fila-evento-reanudacion {
+  background: rgba(22, 163, 74, 0.2);
+}
+
+.reporte-tabla tbody tr.fila-evento-salida {
+  background: rgba(148, 163, 184, 0.24);
 }
 
 .reporte-empleado {
@@ -3523,6 +6664,18 @@ const montoHoyEnVivo = computed(() => {
     padding: 10px;
   }
 
+  .evento-edicion-campos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .evento-editor-acciones.modo-edicion {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .evento-editor-acciones.modo-edicion .evento-editor-eliminar {
+    grid-column: 1 / -1;
+  }
+
   .reporte-tabla th,
   .reporte-tabla td {
     padding: 8px 7px;
@@ -3599,6 +6752,39 @@ const montoHoyEnVivo = computed(() => {
   box-shadow: 0 6px 16px color-mix(in srgb, var(--app-shell-header-color, #072346) 28%, transparent);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
   white-space: nowrap;
+}
+
+.btn-ver-horario {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border: 1px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 80%, #ffffff);
+  border-radius: 10px;
+  background: var(--app-shell-header-color, #072346);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--app-shell-header-color, #072346) 24%, transparent);
+  transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-ver-horario ion-icon {
+  font-size: 1rem;
+}
+
+.btn-ver-horario:hover {
+  filter: brightness(0.9);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--app-shell-header-color, #072346) 32%, transparent);
+}
+
+.btn-ver-horario:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 32%, transparent);
+  outline-offset: 3px;
 }
 
 .btn-programar:hover {
@@ -4168,6 +7354,38 @@ const montoHoyEnVivo = computed(() => {
     grid-template-columns: 1fr;
   }
 
+  .reportes-modal-contenido {
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+    padding: 14px;
+    overflow: auto;
+  }
+
+  .modal-reportes {
+    --width: calc(100vw - 16px);
+    --height: calc(100vh - 16px);
+  }
+
+  .modal-reportes::part(content) {
+    height: calc(100vh - 16px);
+  }
+
+  .reportes-modal-grid {
+    grid-template-rows: repeat(2, minmax(240px, 1fr));
+  }
+
+  .ciclos-pagados-contenido {
+    padding: 14px;
+  }
+
+  .ciclos-pagados-resumen {
+    grid-template-columns: 1fr;
+  }
+
+  .ciclos-pagados-tabla-contenedor {
+    overflow: auto;
+  }
+
   .calendario-mes-dia {
     min-height: 84px;
   }
@@ -4249,6 +7467,16 @@ const montoHoyEnVivo = computed(() => {
 }
 
 @media (max-width: 560px) {
+  .evento-editor-contenido {
+    width: calc(100vw - 16px);
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .evento-editor-header {
+    padding: 12px;
+  }
+
   .horario-modal-contenido {
     width: calc(100vw - 14px);
     padding: 14px;

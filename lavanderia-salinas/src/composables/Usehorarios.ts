@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { getEquipo, type UsuarioEquipo } from '@/composables/useEquipo'
 import type { UsuarioSesion } from '@/composables/useSesion'
 import {
@@ -81,7 +81,7 @@ export interface NotificacionHorario {
   destinatario: 'administrador' | 'usuario'
   empleadoId: string
   empleadoNombre: string
-  tipo: 'entrada_tarde' | 'salida' | 'pausa' | 'reanudacion'
+  tipo: 'entrada_tarde' | 'salida' | 'pausa' | 'reanudacion' | 'falto'
   fecha: string
   hora: string
   mensaje: string
@@ -102,9 +102,10 @@ const cerrarSegmentosVencidos = () => {
     const turnoDelDia = turnos.value.find(
       (t) => t.empleadoId === registro.empleadoId && t.fecha === registro.fecha
     )
+    if (turnoDelDia?.horasExtra) return
 
     const finTurno = turnoDelDia && !turnoDelDia.libre
-      ? new Date(`${registro.fecha}T${turnoDelDia.horaFin}:00`)
+      ? combinarFechaHora(turnoDelDia.fecha, turnoDelDia.horaFin)
       : null
     const ahora = new Date()
     if (registro.fecha === hoy && finTurno && ahora < finTurno) return
@@ -342,6 +343,25 @@ const combinarFechaHora = combinarFechaHoraCentroamerica
 
 const MIN_MS = 60 * 1000
 const GRACIA_MIN = 1
+type SegmentoJornada = NonNullable<RegistroJornada['segmentos']>[number]
+
+const unirTramosConPausaBreve = (segmentos: SegmentoJornada[]) => {
+  const unidos: SegmentoJornada[] = []
+  for (const segmento of segmentos) {
+    const anterior = unidos[unidos.length - 1]
+    if (anterior?.fin) {
+      const inicioSiguiente = new Date(segmento.inicio).getTime()
+      const finAnterior = new Date(anterior.fin).getTime()
+      const pausaMs = inicioSiguiente - finAnterior
+      if (Number.isFinite(pausaMs) && pausaMs >= 0 && pausaMs < MIN_MS) {
+        anterior.fin = segmento.fin
+        continue
+      }
+    }
+    unidos.push({ ...segmento })
+  }
+  return unidos
+}
 
 /* ═══════════════════════════ Composable ═══════════════════════════ */
 
@@ -386,10 +406,20 @@ export function useHorarios() {
   }
 
   const guardarRegistrosAhora = async () => {
+    await nextTick()
     cancelarDebounce('registros')
     await api('/horarios/registros', {
       method: 'PUT',
       body: JSON.stringify(registros.value)
+    })
+  }
+
+  const guardarNotificacionesAhora = async () => {
+    await nextTick()
+    cancelarDebounce('notificaciones')
+    await api('/horarios/notificaciones', {
+      method: 'PUT',
+      body: JSON.stringify(notificaciones.value)
     })
   }
 
@@ -435,6 +465,9 @@ export function useHorarios() {
     const ahora = new Date().toISOString()
     const esPrimerTramo = !existente
     const esReconexion = !!existente && (existente.segmentos?.length ?? 0) > 0
+    let duracionPausaMs: number | null = null
+    let horaInicioPausa: string | null = null
+    let reconexionBreve = false
 
     if (!existente) {
       registros.value.push({
@@ -453,7 +486,30 @@ export function useHorarios() {
       existente.segmentos = existente.segmentos ?? []
       const ultimo = existente.segmentos[existente.segmentos.length - 1]
       if (!ultimo || ultimo.fin) {
-        existente.segmentos.push({ inicio: ahora, fin: null })
+        if (ultimo?.fin) {
+          horaInicioPausa = ultimo.fin
+          const diferencia = new Date(ahora).getTime() - new Date(ultimo.fin).getTime()
+          if (Number.isFinite(diferencia) && diferencia >= 0) {
+            duracionPausaMs = diferencia
+            reconexionBreve = diferencia < MIN_MS
+          }
+          if (reconexionBreve) {
+            ultimo.fin = null
+            const horaPausaMs = new Date(horaInicioPausa).getTime()
+            notificaciones.value = notificaciones.value.filter((notificacion) =>
+              !(
+                notificacion.empleadoId === empleadoId &&
+                notificacion.fecha === existente.fecha &&
+                notificacion.tipo === 'pausa' &&
+                Math.abs(new Date(notificacion.hora).getTime() - horaPausaMs) < 1000
+              )
+            )
+          } else {
+            existente.segmentos.push({ inicio: ahora, fin: null })
+          }
+        } else {
+          existente.segmentos.push({ inicio: ahora, fin: null })
+        }
       }
     }
 
@@ -482,7 +538,43 @@ export function useHorarios() {
       })
     }
 
-    if (empleado && turno && esReconexion) {
+    if (empleado && turno && esReconexion && !reconexionBreve) {
+      const finTurno = !turno.libre
+        ? combinarFechaHora(turno.fecha, turno.horaFin).getTime()
+        : Number.NaN
+      const desconexionDuranteTurno = horaInicioPausa !== null &&
+        Number.isFinite(finTurno) &&
+        new Date(horaInicioPausa).getTime() <= finTurno + MIN_MS
+      if (
+        desconexionDuranteTurno &&
+        horaInicioPausa &&
+        duracionPausaMs !== null &&
+        duracionPausaMs >= MIN_MS
+      ) {
+        const minutosPausa = Math.floor(duracionPausaMs / MIN_MS)
+        const mensajePausaAdmin = `${empleado.nombre} se desconectó temporalmente por ${formatearMinutosComoHoras(minutosPausa)}.`
+        const mensajePausaUsuario = `Tu jornada quedó en pausa por ${formatearMinutosComoHoras(minutosPausa)}.`
+        agregarNotificacion({
+          destinatario: 'administrador',
+          empleadoId,
+          empleadoNombre: empleado.nombre,
+          tipo: 'pausa',
+          fecha: existente?.fecha ?? fechaHoy(),
+          hora: horaInicioPausa,
+          minutos: minutosPausa,
+          mensaje: mensajePausaAdmin,
+        })
+        agregarNotificacion({
+          destinatario: 'usuario',
+          empleadoId,
+          empleadoNombre: empleado.nombre,
+          tipo: 'pausa',
+          fecha: existente?.fecha ?? fechaHoy(),
+          hora: horaInicioPausa,
+          minutos: minutosPausa,
+          mensaje: mensajePausaUsuario,
+        })
+      }
       agregarNotificacion({
         destinatario: 'administrador',
         empleadoId,
@@ -524,39 +616,40 @@ export function useHorarios() {
     const r = registroDeHoy(empleadoId)
     const ultimo = segmentoAbiertoDelRegistro(r)
     if (r && ultimo) {
-      const ahora = new Date().toISOString()
+      const ahora = new Date()
       const turno = turnoDeHoyDe(empleadoId).value
-      const finTurno = turno ? new Date(`${turno.fecha}T${turno.horaFin}:00`).getTime() : 0
-      const esPausa = !!turno && !automatica && new Date(ahora).getTime() <= finTurno + MIN_MS
-      ultimo.fin = ahora
-      r.horaSalida = ahora
+      const finTurno = turno && !turno.libre
+        ? combinarFechaHora(turno.fecha, turno.horaFin)
+        : null
+      const esPausa = !!finTurno && !automatica && ahora.getTime() <= finTurno.getTime() + MIN_MS
+      const salida = automatica && turno && !turno.libre && !turno.horasExtra && finTurno
+        ? new Date(Math.max(finTurno.getTime(), new Date(ultimo.inicio).getTime())).toISOString()
+        : ahora.toISOString()
+      ultimo.fin = salida
+      r.horaSalida = salida
       r.salidaAutomatica = automatica
-      if (empleado) {
+      if (empleado && !esPausa) {
         agregarNotificacion({
           destinatario: 'administrador',
           empleadoId,
           empleadoNombre: empleado.nombre,
-          tipo: esPausa ? 'pausa' : 'salida',
+          tipo: 'salida',
           fecha: fechaHoy(),
           hora: r.horaSalida,
           mensaje: automatica
             ? `${empleado.nombre} salió automáticamente a las ${formatearHora(r.horaSalida)}.`
-            : esPausa
-              ? `${empleado.nombre} se desconectó temporalmente a las ${formatearHora(r.horaSalida)}.`
-              : `La salida de ${empleado.nombre} quedó registrada a las ${formatearHora(r.horaSalida)}.`,
+            : `La salida de ${empleado.nombre} quedó registrada a las ${formatearHora(r.horaSalida)}.`,
         })
         agregarNotificacion({
           destinatario: 'usuario',
           empleadoId,
           empleadoNombre: empleado.nombre,
-          tipo: esPausa ? 'pausa' : 'salida',
+          tipo: 'salida',
           fecha: fechaHoy(),
           hora: r.horaSalida,
           mensaje: automatica
             ? 'Tu salida fue registrada automáticamente por horario.'
-            : esPausa
-              ? 'Tu jornada quedó en pausa temporal.'
-              : `Tu salida quedó registrada a las ${formatearHora(r.horaSalida)}.`,
+            : `Tu salida quedó registrada a las ${formatearHora(r.horaSalida)}.`,
         })
       }
     }
@@ -727,22 +820,19 @@ export function useHorarios() {
 
   /* ---------- Cálculo de horas y montos (uso administrativo) ---------- */
 
-  const horasDeRegistro = (r: RegistroJornada, hasta: Date = new Date()) => {
-    if (typeof r.horasAjustadas === 'number' && Number.isFinite(r.horasAjustadas)) {
-      return Math.max(0, r.horasAjustadas)
-    }
-
+  const horasConectadasDeRegistro = (r: RegistroJornada, hasta: Date = new Date()) => {
     const segmentos = r.segmentos?.length
       ? r.segmentos
       : r.horaEntrada
         ? [{ inicio: r.horaEntrada, fin: r.horaSalida }]
         : []
+    const segmentosContinuos = unirTramosConPausaBreve(segmentos)
 
-    return segmentos.reduce((total, segmento) => {
+    return segmentosContinuos.reduce((total, segmento) => {
       const inicio = new Date(segmento.inicio)
       const turno = turnos.value.find((t) => t.empleadoId === r.empleadoId && t.fecha === r.fecha)
-      const finTurno = turno && !turno.libre
-        ? new Date(`${r.fecha}T${turno.horaFin}:00`)
+      const finTurno = turno && !turno.libre && !turno.horasExtra
+        ? combinarFechaHora(turno.fecha, turno.horaFin)
         : null
       const finSegmento = segmento.fin ? new Date(segmento.fin) : hasta
       const fin = finTurno && !Number.isNaN(finTurno.getTime()) && finTurno < finSegmento
@@ -751,6 +841,14 @@ export function useHorarios() {
       const ms = fin.getTime() - inicio.getTime()
       return total + Math.max(ms / 1000 / 60 / 60, 0)
     }, 0)
+  }
+
+  const horasDeRegistro = (r: RegistroJornada, hasta: Date = new Date()) => {
+    const horasConectadas = horasConectadasDeRegistro(r, hasta)
+    if (typeof r.horasAjustadas === 'number' && Number.isFinite(r.horasAjustadas)) {
+      return Math.min(Math.max(0, r.horasAjustadas), horasConectadas)
+    }
+    return horasConectadas
   }
 
   const montoDeRegistro = (r: RegistroJornada, hasta: Date = new Date()) => {
@@ -773,8 +871,8 @@ export function useHorarios() {
   const registrosPendientesDe = (empleadoId: string) =>
     registros.value.filter((r) => r.empleadoId === empleadoId && !r.pagado)
 
-  const horasPendientesDe = (empleadoId: string) =>
-    registrosPendientesDe(empleadoId).reduce((acc, r) => acc + horasDeRegistro(r), 0)
+  const horasPendientesDe = (empleadoId: string, hasta: Date = new Date()) =>
+    registrosPendientesDe(empleadoId).reduce((acc, r) => acc + horasDeRegistro(r, hasta), 0)
 
   const montoPendienteDe = (empleadoId: string) =>
     registrosPendientesDe(empleadoId).reduce((acc, r) => acc + montoDeRegistro(r), 0)
@@ -883,6 +981,7 @@ export function useHorarios() {
     estadoSalidaTemprana,
 
     // cálculo (uso administrativo)
+    horasConectadasDeRegistro,
     horasDeRegistro,
     montoDeRegistro,
     registrosDe,
@@ -900,6 +999,7 @@ export function useHorarios() {
     programarTurnosSemana,
     guardarTurnosAhora,
     guardarRegistrosAhora,
+    guardarNotificacionesAhora,
     eliminarTurno,
     eliminarTurnoGuardado,
     turnosDe,
