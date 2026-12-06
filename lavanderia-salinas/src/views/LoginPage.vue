@@ -2,6 +2,8 @@
   <ion-page class="force-light" :style="estiloLogin">
     <NieveNavidena />
     <ion-content class="keypad-container" :class="`login-theme-${apariencia.loginTheme}`" :scroll-y="false" :style="estiloLogin">
+      <TematicaAmbiente />
+      <div v-if="tematicaActiva === 'independencia'" class="banda-independencia" aria-hidden="true"></div>
       <div v-if="cargando" class="loading-overlay">
         <div class="escena-lavado">
           <svg class="lavadora-animada" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
@@ -312,34 +314,49 @@ import { personCircleOutline, fingerPrintOutline as iconoHuella, powerOutline, w
 import { autenticarUsuarioEquipo } from '@/composables/useEquipo'
 import { useSesion } from '@/composables/useSesion'
 import { useApariencia } from '@/composables/useApariencia'
+import { useTematicas } from '@/composables/useTematicas'
+import { obtenerImagenTematica } from '@/data/imagenesTematicas'
 import NieveNavidena from '@/components/NieveNavidena.vue'
-import { useDiciembre } from '@/composables/useDiciembre'
+import TematicaAmbiente from '@/components/TematicaAmbiente.vue'
 import { API_LOCAL_URL, getApiBaseUrl } from '@/composables/useApiConfig'
 import { guardarUsuarioConfiable, obtenerUsuarioConfiable, eliminarUsuarioConfiable } from '@/composables/use2FAConfiable'
-import logoNavidad from '@/assets/logo-navidad.png'
 
 const { apariencia, estiloLogin } = useApariencia()
-const esDiciembre = useDiciembre()
+const { tematicaActiva } = useTematicas()
 const logoCloudinaryFallido = ref(false)
+const logoTematicoFallido = ref(false)
 const logoCargando = ref(false)
 const logoConexionError = ref(false)
-const logoActual = computed(() => esDiciembre.value ? logoNavidad : (logoCloudinaryFallido.value ? logo : (apariencia.loginImagen || logo)))
+const imagenTematicaActiva = computed(() => obtenerImagenTematica(tematicaActiva.value))
+const logoActual = computed(() => imagenTematicaActiva.value
+  ? (logoTematicoFallido.value ? logo : imagenTematicaActiva.value)
+  : (logoCloudinaryFallido.value ? logo : (apariencia.loginImagen || logo)))
 const terminarCargaLogo = () => {
   logoCargando.value = false
 }
 const usarLogoLocal = () => {
-  if (apariencia.loginImagen && !logoCloudinaryFallido.value) {
-    logoConexionError.value = true
+  if (imagenTematicaActiva.value) {
+    logoTematicoFallido.value = true
+  } else {
+    if (apariencia.loginImagen && !logoCloudinaryFallido.value) {
+      logoConexionError.value = true
+    }
+    logoCloudinaryFallido.value = true
   }
-  logoCloudinaryFallido.value = true
   logoCargando.value = false
 }
 
 watch(() => apariencia.loginImagen, (imagen) => {
   logoCloudinaryFallido.value = false
-  logoCargando.value = Boolean(imagen)
+  logoCargando.value = Boolean(imagen) && !imagenTematicaActiva.value
   logoConexionError.value = false
 }, { immediate: true })
+watch(tematicaActiva, () => {
+  logoCloudinaryFallido.value = false
+  logoTematicoFallido.value = false
+  logoConexionError.value = false
+  logoCargando.value = Boolean(apariencia.loginImagen) && !imagenTematicaActiva.value
+})
 
 const fechaHoraActual = ref('')
 let intervalId: any = null
@@ -1135,6 +1152,30 @@ ion-content {
   padding: 16px;
   position: relative;
   overflow: hidden;
+}
+
+.keypad-container > :not(.tematica-ambiente):not(.banda-independencia) {
+  z-index: 2;
+}
+
+.banda-independencia {
+  position: fixed;
+  z-index: 1;
+  top: 31px;
+  left: -51px;
+  width: 190px;
+  height: 38px;
+  border-top: 1px solid rgba(255, 255, 255, .8);
+  border-bottom: 1px solid rgba(10, 35, 75, .38);
+  background: linear-gradient(
+    to bottom,
+    #1654a4 0 33.333%,
+    #fff 33.333% 66.666%,
+    #1654a4 66.666% 100%
+  );
+  box-shadow: 0 3px 9px rgba(0, 0, 0, .22);
+  transform: rotate(-45deg);
+  pointer-events: none;
 }
 
 /* Orbes decorativos del fondo */

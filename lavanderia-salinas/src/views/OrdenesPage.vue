@@ -104,7 +104,7 @@
               v-if="!soloDetalleId"
               type="button"
               class="escanear-orden-btn"
-              aria-label="Escanear cÃ³digo de barras de una orden"
+              aria-label="Escanear código de barras de una orden"
               title="Escanear orden"
               @click="abrirEscanerOrden"
             >
@@ -1788,20 +1788,20 @@
       <section class="escaner-orden-contenido" role="dialog" aria-labelledby="titulo-escaner-orden">
         <header class="escaner-orden-header">
           <div>
-            <p class="escaner-orden-eyebrow">BÃºsqueda de orden</p>
-            <h2 id="titulo-escaner-orden">Escanear cÃ³digo de barras</h2>
-            <p>Centra el cÃ³digo de la etiqueta dentro del recuadro.</p>
+            <p class="escaner-orden-eyebrow">Búsqueda de orden</p>
+            <h2 id="titulo-escaner-orden">Escanear código de barras</h2>
+            <p>Centra el código de la etiqueta dentro del recuadro.</p>
           </div>
-          <button type="button" class="escaner-orden-cerrar" aria-label="Cerrar escÃ¡ner" @click="cerrarEscanerOrden">
+          <button type="button" class="escaner-orden-cerrar" aria-label="Cerrar escáner" @click="cerrarEscanerOrden">
             <ion-icon :icon="closeOutline" aria-hidden="true" />
           </button>
         </header>
         <div class="escaner-orden-camara">
-          <video ref="videoEscanerOrden" autoplay playsinline muted aria-label="CÃ¡mara para escanear el cÃ³digo de barras de la orden" />
+          <video ref="videoEscanerOrden" autoplay playsinline muted aria-label="Cámara para escanear el código de barras de la orden" />
           <span class="escaner-orden-marco" aria-hidden="true"><span class="escaner-orden-linea" /></span>
-          <p v-if="cargandoEscanerOrden" role="status">Activando cÃ¡mara...</p>
+          <p v-if="cargandoEscanerOrden" role="status">Activando cámara...</p>
           <p v-else-if="errorEscanerOrden" class="escaner-orden-error" role="alert">{{ errorEscanerOrden }}</p>
-          <p v-else>Apunta al cÃ³digo de barras de la etiqueta de prendas.</p>
+          <p v-else>Apunta al código de barras de la etiqueta de prendas.</p>
         </div>
         <footer class="escaner-orden-acciones">
           <button v-if="errorEscanerOrden" type="button" class="escaner-orden-reintentar" :disabled="cargandoEscanerOrden" @click="conectarEscanerOrden">
@@ -2142,8 +2142,8 @@ const conectarEscanerOrden = async () => {
     else controles.stop()
   } catch (error) {
     errorEscanerOrden.value = error instanceof Error
-      ? `No se pudo abrir la cÃ¡mara: ${error.message}`
-      : 'No se pudo acceder a la cÃ¡mara en este dispositivo.'
+      ? `No se pudo abrir la cámara: ${error.message}`
+      : 'No se pudo acceder a la cámara en este dispositivo.'
     reproducirSonidoEscanerOrden('error')
   } finally {
     cargandoEscanerOrden.value = false

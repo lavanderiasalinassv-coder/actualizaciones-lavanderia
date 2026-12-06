@@ -29,6 +29,7 @@
     "capacitor-native-biometric": "^4.2.2",
     "dompurify": "^3.4.15",
     "electron": "^43.3.0",
+    "html2canvas": "^1.4.1",
     "ionicons": "^7.0.0",
     "jspdf": "^4.2.1",
     "markdown-it": "^15.0.2",

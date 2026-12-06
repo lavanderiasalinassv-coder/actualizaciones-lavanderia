@@ -20,6 +20,7 @@
       :scroll-y="false"
       :force-overscroll="false"
     >
+      <TematicaAmbiente />
       <div
         class="shell-layout"
         :class="{
@@ -254,6 +255,14 @@
                     <span v-if="i < migas.length - 1" class="breadcrumb-sep">/</span>
                   </template>
                 </nav>
+                <div
+                  v-if="contenidoTematica && squeeze < 0.98"
+                  class="banner-tematica"
+                  :style="bannerTematicaStyle"
+                >
+                  <p class="banner-tematica-titulo">{{ contenidoTematica.titulo }}</p>
+                  <p class="banner-tematica-frase">{{ contenidoTematica.frase }}</p>
+                </div>
               </div>
 
               <div class="banner-centro">
@@ -1739,10 +1748,11 @@ import { esUrlDrive, esUrlVideo, esUrlVideoDirecto, obtenerUrlVideoDirecto, obte
 import { usePanelRedes } from '@/composables/usePanelRedes'
 import { useAccesoOperativo } from '@/composables/useAccesoOperativo'
 import NieveNavidena from '@/components/NieveNavidena.vue'
-import { useDiciembre } from '@/composables/useDiciembre'
+import TematicaAmbiente from '@/components/TematicaAmbiente.vue'
+import { useTematicas, type ConfiguracionesTematicas } from '@/composables/useTematicas'
+import { obtenerImagenTematica } from '@/data/imagenesTematicas'
 import { jsPDF } from 'jspdf'
 const OrdenesPage = defineAsyncComponent(() => import('@/views/OrdenesPage.vue'))
-import logoNavidad from '@/assets/logo-navidad.png'
 const { validarSesion } = useSesion()
 const mensajeErrorActualizacion = ref('')
 
@@ -1786,12 +1796,68 @@ const route = useRoute()
 const { ultimaOrdenCreada } = usePedido()
 const { apariencia, estiloAppShell } = useApariencia()
 const usaSidebar = computed(() => apariencia.appShellLayout !== 'top')
-const esDiciembre = useDiciembre()
-const logoCloudinaryFallido = ref(false)
-const logoActual = computed(() => esDiciembre.value ? logoNavidad : (logoCloudinaryFallido.value ? logo : (apariencia.appShellImagen || logo)))
-const usarLogoLocal = () => {
-  logoCloudinaryFallido.value = true
+const { tematicaActiva } = useTematicas()
+const textosTematicas: Record<keyof ConfiguracionesTematicas, { titulo: string; frase: string }> = {
+  halloween: {
+    titulo: 'Noche de Halloween',
+    frase: 'Un toque de misterio para acompañar la jornada.',
+  },
+  navidad: {
+    titulo: 'Temporada de Navidad',
+    frase: 'Que la alegría y la esperanza llenen esta temporada.',
+  },
+  independencia: {
+    titulo: 'Fiestas de Independencia',
+    frase: 'Celebramos con orgullo la historia y los colores de El Salvador.',
+  },
+  santa: {
+    titulo: 'Semana Santa',
+    frase: 'Tiempo de reflexión, unión y tradiciones.',
+  },
+  cruz: {
+    titulo: 'Día de la Cruz',
+    frase: 'Flores, color y tradición para celebrar nuestras raíces.',
+  },
+  madre: {
+    titulo: 'Día de la Madre',
+    frase: 'Celebramos con cariño a quienes llenan de amor cada hogar.',
+  },
+  padre: {
+    titulo: 'Día del Padre',
+    frase: 'Un saludo a quienes guían y acompañan con cariño.',
+  },
+  agosto: {
+    titulo: 'Fiestas Agostinas',
+    frase: 'Tradición y alegría en honor al Divino Salvador del Mundo.',
+  },
+  farolitos: {
+    titulo: 'Día de los Farolitos',
+    frase: 'Tradición de luz y color propia de Ataco y Ahuachapán.',
+  },
+  chico: {
+    titulo: 'Día del Niño',
+    frase: 'Que cada día conserve un espacio para jugar y soñar.',
+  },
+  difuntos: {
+    titulo: 'Día de los Difuntos',
+    frase: 'Recordamos con respeto y cariño a quienes siguen en nuestra memoria.',
+  },
 }
+const contenidoTematica = computed(() => tematicaActiva.value ? textosTematicas[tematicaActiva.value] : null)
+const logoCloudinaryFallido = ref(false)
+const logoTematicoFallido = ref(false)
+const imagenTematicaActiva = computed(() => obtenerImagenTematica(tematicaActiva.value))
+const logoActual = computed(() => imagenTematicaActiva.value
+  ? (logoTematicoFallido.value ? logo : imagenTematicaActiva.value)
+  : (logoCloudinaryFallido.value ? logo : (apariencia.appShellImagen || logo)))
+const usarLogoLocal = () => {
+  if (imagenTematicaActiva.value) logoTematicoFallido.value = true
+  else logoCloudinaryFallido.value = true
+}
+watch([tematicaActiva, () => apariencia.appShellImagen], () => {
+  logoCloudinaryFallido.value = false
+  logoTematicoFallido.value = false
+})
 const notificacionOrdenVisible = ref(false)
 const notificacionOrdenNumero = ref('')
 let notificacionOrdenTimer: ReturnType<typeof setTimeout> | null = null
@@ -2517,6 +2583,11 @@ const bannerFullStyle = computed(() => ({
   opacity: String(Math.max(0, 1 - squeeze.value * 0.82)),
   transform: `translateY(${-14 * squeeze.value}px)`,
   maxHeight: `${Math.max(0, 340 * (1 - squeeze.value))}px`
+}))
+
+const bannerTematicaStyle = computed(() => ({
+  opacity: String(Math.max(0, 1 - squeeze.value * 2)),
+  maxHeight: `${Math.max(0, 42 * (1 - squeeze.value))}px`,
 }))
 
 const bannerCompactaStyle = computed(() => ({
@@ -3612,6 +3683,8 @@ const getIconoLavanderia = (id: string) => {
 }
 
 .shell-layout {
+  position: relative;
+  z-index: 2;
   width: 100%;
   height: 100dvh;
 }
@@ -4247,7 +4320,7 @@ ion-content.shell-container {
   right: -10%;
   width: 420px;
   height: 420px;
-  background: radial-gradient(circle, rgba(79, 179, 224, 0.22) 0%, rgba(79, 179, 224, 0) 70%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 70%);
   pointer-events: none;
 }
 
@@ -4434,6 +4507,41 @@ ion-content.shell-container {
   opacity: calc(1 - v-bind(squeeze) * 2);
   max-height: calc(25px - 25px * v-bind(squeeze));
   overflow: hidden;
+}
+
+.banner-tematica {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: 2px;
+  width: min(460px, calc(100% - 360px));
+  text-align: center;
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.22s ease, max-height 0.28s ease;
+}
+
+.banner-tematica-titulo,
+.banner-tematica-frase {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.banner-tematica-titulo {
+  color: #f5d894;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.banner-tematica-frase {
+  color: #cfe9f5;
+  font-size: 0.78rem;
+  font-weight: 500;
 }
 
 .banner-marca {

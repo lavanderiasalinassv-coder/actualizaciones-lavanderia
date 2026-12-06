@@ -9,31 +9,13 @@
 
       <section class="ajustes-grid">
         <article class="ajuste-card voz-card">
-          <div class="card-icon"><ion-icon :icon="volumeHighOutline" /></div>
           <div class="card-heading">
             <div>
-              <p class="eyebrow">Preferencia local</p>
+              <p class="eyebrow">Escritorio</p>
               <h3>Voz de Burbujita</h3>
             </div>
-            <span class="local-badge">Este dispositivo</span>
           </div>
-          <p class="card-copy">Elige el timbre que escuchas al presionar la bocina y confirma el cambio con Guardar voz.</p>
-          <label class="campo-voz">
-            <span>Voz</span>
-            <select v-model="vozTemporal" :disabled="controlesBloqueados">
-              <option v-for="voz in voces" :key="voz.id" :value="voz.id">{{ voz.nombre }} · {{ voz.descripcion }}</option>
-            </select>
-          </label>
-          <div class="acciones-voz">
-            <button class="probar-voz" type="button" :disabled="probandoVoz || controlesBloqueados" @click="probarVoz">
-              <ion-icon :icon="playCircleOutline" />
-              {{ probandoVoz ? 'Reproduciendo...' : 'Probar voz' }}
-            </button>
-            <button class="guardar-voz" type="button" :disabled="controlesBloqueados || vozTemporal === vozSeleccionada" @click="confirmarVoz">
-              Guardar voz
-            </button>
-          </div>
-          <p v-if="mensajeVoz" class="estado-voz" role="status">{{ mensajeVoz }}</p>
+          <p class="card-copy">La respuesta de Burbujita se muestra sin reproducción de voz.</p>
         </article>
 
         <button v-if="esAdministrador" class="ajuste-card enlace-card" type="button" @click="irA('/tabs/entrenamiento-sali')">
@@ -56,57 +38,19 @@
 
 <script setup lang="ts">
 import { IonIcon } from '@ionic/vue'
-import { computed, ref, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { arrowBackOutline, chevronForwardOutline, hardwareChipOutline, playCircleOutline, sparklesOutline, volumeHighOutline } from 'ionicons/icons'
+import { arrowBackOutline, chevronForwardOutline, hardwareChipOutline, sparklesOutline } from 'ionicons/icons'
 import AppShell from '@/components/AppShell.vue'
 import { getApiBaseUrl } from '@/composables/useApiConfig'
-import { useSaliAiConfig } from '@/composables/useSaliAiConfig'
 import { useSesion } from '@/composables/useSesion'
-import { useAccesoOperativo } from '@/composables/useAccesoOperativo'
 
 const router = useRouter()
 const { esAdministrador, usuarioActual } = useSesion()
-const { funcionesBloqueadas } = useAccesoOperativo()
-const controlesBloqueados = computed(() => !esAdministrador.value && funcionesBloqueadas.value)
-const { vozSeleccionada, guardarVoz, voces } = useSaliAiConfig()
-const vozTemporal = ref(vozSeleccionada.value)
-const probandoVoz = ref(false)
-const mensajeVoz = ref('')
 const esDesarrollador = ref(false)
-
-let audioPrueba: HTMLAudioElement | null = null
 
 const volver = () => void router.replace('/tabs/configuracion')
 const irA = (ruta: string) => void router.replace(ruta)
-
-const confirmarVoz = () => {
-  guardarVoz(vozTemporal.value)
-  mensajeVoz.value = 'Voz guardada en este dispositivo.'
-}
-
-const probarVoz = async () => {
-  if (probandoVoz.value) return
-  probandoVoz.value = true
-  mensajeVoz.value = ''
-  try {
-    const respuesta = await fetch(`${getApiBaseUrl()}/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto: 'Hola, soy Burbujita. Estoy lista para ayudarte.', voz: vozTemporal.value }),
-    })
-    if (!respuesta.ok) throw new Error('tts')
-    audioPrueba?.pause()
-    audioPrueba = new Audio(URL.createObjectURL(await respuesta.blob()))
-    audioPrueba.playbackRate = 1.18
-    audioPrueba.onended = () => { probandoVoz.value = false }
-    audioPrueba.onerror = () => { probandoVoz.value = false; mensajeVoz.value = 'No se pudo reproducir la voz.' }
-    await audioPrueba.play()
-  } catch {
-    probandoVoz.value = false
-    mensajeVoz.value = 'No se pudo conectar con el servicio de voz.'
-  }
-}
 
 onMounted(async () => {
   if (!usuarioActual.value?.id) return
@@ -137,16 +81,6 @@ h2 { margin-bottom: 5px; color: #123a66; font-size: 1.65rem; font-weight: 900; }
 h3 { margin-bottom: 8px; color: #123a66; font-size: 1.1rem; font-weight: 900; }
 .card-heading > ion-icon { color: #1f8d9c; font-size: 21px; }
 .card-copy { min-height: 42px; margin-bottom: 18px; color: #59728b; font-size: .88rem; line-height: 1.5; }
-.local-badge { padding: 5px 8px; border-radius: 999px; background: #e7f7f3; color: #16756c; font-size: .68rem; font-weight: 800; white-space: nowrap; }
-.campo-voz { display: grid; gap: 6px; margin-bottom: 13px; color: #31536d; font-size: .78rem; font-weight: 800; }
-select { width: 100%; min-height: 42px; padding: 0 10px; border: 1px solid #b9d5df; border-radius: 8px; background: #fff; color: #173b59; font: inherit; font-size: .8rem; }
-.acciones-voz { display: flex; flex-wrap: wrap; gap: 9px; }
-.probar-voz, .guardar-voz { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 13px; border: 0; border-radius: 8px; color: #fff; font-weight: 800; cursor: pointer; }
-.probar-voz { background: #1f8d9c; }
-.guardar-voz { background: #176e88; }
-.probar-voz:disabled { opacity: .55; cursor: wait; }
-.guardar-voz:disabled { opacity: .45; cursor: not-allowed; }
-.estado-voz { margin: 9px 0 0; color: #b45309; font-size: .76rem; }
 .card-link { color: #1f8d9c; font-size: .8rem; font-weight: 800; }
 @media (max-width: 850px) { .ajustes-grid { grid-template-columns: 1fr; } .ajuste-card { padding: 17px; } }
 </style>

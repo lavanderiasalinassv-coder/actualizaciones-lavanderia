@@ -16,12 +16,12 @@
         <button v-if="esAdministrador" class="configuracion-opcion tema-sali" @click="irA('/tabs/ticket')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
           <span class="configuracion-opcion-icono" aria-hidden="true">🧾</span>
-          <span class="configuracion-opcion-texto"><strong>Diseño de tickets</strong></span>
+          <span class="configuracion-opcion-texto"><strong>Diseño de tickets</strong><small>Personaliza tickets</small></span>
         </button>
         <button v-if="!['cajero', 'recepcionista', 'operador'].includes(rol)" class="configuracion-opcion tema-sali" @click="irA('/tabs/impresora')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
           <span class="configuracion-opcion-icono" aria-hidden="true">🖨️</span>
-          <span class="configuracion-opcion-texto"><strong>Impresoras</strong></span>
+          <span class="configuracion-opcion-texto"><strong>Impresoras</strong><small>Conecta impresoras</small></span>
         </button>
         <button v-if="esAdministrador" class="configuracion-opcion tema-apariencia" @click="irA('/tabs/apariencia')">
           <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
@@ -30,6 +30,17 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>🎨 Apariencia</strong>
+            <small>Colores y estilos</small>
+          </span>
+        </button>
+        <button v-if="esAdministrador || esDesarrollador" class="configuracion-opcion tema-apariencia" @click="irA('/tabs/tematicas')">
+          <ion-icon :icon="chevronForwardOutline" class="configuracion-opcion-flecha" />
+          <span class="configuracion-opcion-icono">
+            <ion-icon :icon="sparklesOutline" />
+          </span>
+          <span class="configuracion-opcion-texto">
+            <strong>✨ Control de temáticas</strong>
+            <small>Gestiona temas visuales</small>
           </span>
         </button>
 
@@ -40,6 +51,7 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>📘 Guía de la aplicación</strong>
+            <small>Ayuda y tutoriales</small>
           </span>
         </button>
 
@@ -54,6 +66,7 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>☁️ API del sistema </strong>
+            <small>Conexiones del sistema</small>
           </span>
         </button>
 
@@ -69,6 +82,7 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>🗄️ Base de datos</strong>
+            <small>Gestiona datos</small>
           </span>
         </button>
 
@@ -79,6 +93,7 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>📦 Respaldo</strong>
+            <small>Copias de seguridad</small>
           </span>
         </button>
 
@@ -93,6 +108,7 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>🛠️ Mantenimiento </strong>
+            <small>Herramientas técnicas</small>
           </span>
         </button>
 
@@ -106,6 +122,7 @@
           </span>
           <span class="configuracion-opcion-texto">
             <strong>🫧 Ajustes de Burbujita AI</strong>
+            <small>Voz y respuestas</small>
           </span>
         </button>
       </nav>
@@ -581,6 +598,13 @@ onBeforeUnmount(() => {
   font-size: 1.05rem;
   font-weight: 800;
   color: #0a1f38;
+}
+
+.configuracion-opcion-texto small {
+  color: #60758d;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .configuracion-opcion-flecha {

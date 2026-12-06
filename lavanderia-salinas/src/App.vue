@@ -355,7 +355,7 @@ onUnmounted(() => {
 .inactividad-contenido {
   position: relative;
   overflow: hidden;
-  background: var(--app-shell-header-color, #072346);
+  background: var(--app-shell-header-color, #081a30);
   color: #eaf4fa;
   padding: 34px 28px 28px;
   display: flex;
@@ -372,7 +372,11 @@ onUnmounted(() => {
   width: 260px;
   height: 260px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(79, 179, 224, 0.35) 0%, rgba(79, 179, 224, 0) 70%);
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--app-shell-header-color, #081a30) 45%, transparent) 0%,
+    transparent 70%
+  );
   pointer-events: none;
 }
 
@@ -382,9 +386,9 @@ onUnmounted(() => {
   border-radius: 16px;
   display: grid;
   place-items: center;
-  background: rgba(169, 216, 238, 0.14);
-  border: 1px solid rgba(169, 216, 238, 0.28);
-  color: #a9d8ee;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: rgba(255, 255, 255, 0.9);
   font-size: 28px;
   margin-bottom: 4px;
 }
@@ -399,7 +403,7 @@ onUnmounted(() => {
 
 .inactividad-subtitulo {
   margin: 0;
-  color: #cfe9f5;
+  color: rgba(255, 255, 255, 0.82);
   font-size: 0.92rem;
   line-height: 1.5;
   max-width: 300px;
@@ -428,13 +432,13 @@ onUnmounted(() => {
 
 .inactividad-anillo-fondo {
   fill: none;
-  stroke: rgba(169, 216, 238, 0.18);
+  stroke: rgba(255, 255, 255, 0.18);
   stroke-width: 8;
 }
 
 .inactividad-anillo-progreso {
   fill: none;
-  stroke: #4fb3e0;
+  stroke: color-mix(in srgb, var(--app-shell-header-color, #081a30) 20%, #ffffff);
   stroke-width: 8;
   stroke-linecap: round;
   transition: stroke-dashoffset 1s linear, stroke 0.3s ease;
@@ -452,7 +456,7 @@ onUnmounted(() => {
 
 .inactividad-ayuda {
   margin: 0;
-  color: #a9c4d8;
+  color: rgba(255, 255, 255, 0.68);
   font-size: 0.8rem;
 }
 
@@ -481,9 +485,13 @@ onUnmounted(() => {
 }
 
 .inactividad-btn-primario {
-  background: linear-gradient(135deg, #4fb3e0, #2c9b96);
-  color: #ffffff;
-  box-shadow: 0 10px 22px rgba(79, 179, 224, 0.32);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--app-shell-header-color, #081a30) 30%, #ffffff),
+    color-mix(in srgb, var(--app-shell-header-color, #081a30) 48%, #ffffff)
+  );
+  color: #081a30;
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--app-shell-header-color, #081a30) 32%, transparent);
 }
 
 .inactividad-btn-primario:hover {
@@ -496,11 +504,11 @@ onUnmounted(() => {
 
 .inactividad-btn-secundario {
   background: transparent;
-  color: #cfe9f5;
-  border: 1px solid rgba(169, 216, 238, 0.28);
+  color: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.28);
 }
 
 .inactividad-btn-secundario:hover {
-  background: rgba(169, 216, 238, 0.1);
+  background: rgba(255, 255, 255, 0.1);
 }
 </style>

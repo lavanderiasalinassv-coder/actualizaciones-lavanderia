@@ -45,6 +45,23 @@ app.config.globalProperties.$ionic = {
   mode: 'md',
 }
 
+const enfocarControlTocado = (event: PointerEvent) => {
+  if (event.button !== 0) return
+
+  const control = event.composedPath().find(
+    (elemento): elemento is HTMLElement =>
+      elemento instanceof HTMLElement &&
+      (elemento.matches('input, textarea, select') || elemento.isContentEditable),
+  )
+
+  if (!control || control.matches(':disabled')) return
+  if (control instanceof HTMLInputElement && ['button', 'submit', 'reset', 'file', 'hidden'].includes(control.type)) return
+  if (document.activeElement !== control) control.focus({ preventScroll: true })
+}
+
+// Electron puede entregar el clic sin enfocar el control nativo después de recuperar el foco.
+document.addEventListener('pointerdown', enfocarControlTocado, true)
+
 router.isReady().then(() => {
   app.mount('#app');
 });

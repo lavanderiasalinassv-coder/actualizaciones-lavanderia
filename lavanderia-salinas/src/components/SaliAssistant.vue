@@ -6,7 +6,7 @@
       { 'modo-voz-activo': conversacionPorVoz, hablando: reproduciendoVoz, escuchando },
       { 'asistente-sali-izquierda': apariencia.saliAssistantPosition === 'left' }
     ]"
-    :style="{ background: apariencia.appShellHeaderColor }"
+    :style="{ '--sali-acento': apariencia.appShellHeaderColor }"
     type="button"
     :disabled="asistenteBloqueado"
     :title="asistenteBloqueado ? 'Activa tu asistencia para usar Burbujita' : (reproduciendoVoz ? 'Interrumpir a Burbujita' : 'Abrir chat de Burbujita')"
@@ -14,9 +14,10 @@
     @click="manejarBotonBurbujita"
   >
     <span class="sali-logo sali-logo-mini" aria-hidden="true">
-      <span class="sali-logo-tambor"></span><span class="sali-logo-sonrisa"></span>
-      <span class="burbuja-boton burbuja-boton-izq"></span>
-      <span class="burbuja-boton burbuja-boton-der"></span>
+      <span class="sali-logo-tambor"></span>
+      <span class="sali-logo-ojo ojo-a"></span>
+      <span class="sali-logo-ojo ojo-b"></span>
+      <span class="sali-logo-sonrisa"></span>
     </span>
   </button>
   <div v-if="abierto" class="sali-capa" :class="{ lateral, izquierda: ladoLateral === 'izquierda' }" :style="estiloViewportChat">
@@ -105,7 +106,12 @@
         </div>
       </div>
 
-      <div class="sali-aviso">Burbujita solo responde consultas; no realiza cambios en tus datos.</div>
+      <div v-if="mensajeErrorAdjunto" class="sali-aviso sali-aviso-voz" role="status">
+        {{ mensajeErrorAdjunto }}
+      </div>
+      <div v-if="capturandoVista" class="sali-aviso" role="status">
+        Preparando la vista previa; no se enviará hasta que mandes el mensaje.
+      </div>
       <div ref="contenedorMensajes" class="sali-mensajes" aria-live="polite">
         <div v-if="mensajes.length === 0" class="sali-bienvenida">
           {{ nombreSaludo }} ¿En qué te puedo ayudar?
@@ -117,21 +123,30 @@
           :class="mensaje.rol"
         >
           <div v-html="renderizarMensaje(mensaje)"></div>
-          <button
-            v-if="mensaje.rol === 'assistant' && sintesisDisponible"
-            class="sali-btn-leer"
-            :class="{ activo: indice === mensajeVozActivo }"
-            type="button"
-            :title="indice === mensajeVozActivo ? 'Detener lectura' : 'Escuchar respuesta'"
-            :aria-label="indice === mensajeVozActivo ? 'Detener lectura' : 'Escuchar respuesta'"
-            @click="hablarTexto(mensaje.texto, indice)"
+          <img
+            v-if="mensaje.archivoUrl"
+            class="sali-imagen-mensaje"
+            :src="mensaje.archivoUrl"
+            :alt="`Imagen adjunta: ${mensaje.archivoNombre || 'archivo'}`"
+          />
+          <span v-else-if="mensaje.archivoNombre" class="sali-archivo-mensaje">
+            Archivo: {{ mensaje.archivoNombre }}
+          </span>
+          <img
+            v-if="mensaje.imagenGeneradaUrl"
+            class="sali-imagen-mensaje"
+            :src="mensaje.imagenGeneradaUrl"
+            alt="Imagen generada por Burbujita"
+            loading="lazy"
+          />
+          <a
+            v-if="mensaje.imagenGeneradaUrl"
+            class="sali-descargar-imagen"
+            :href="mensaje.imagenGeneradaUrl"
+            :download="mensaje.imagenGeneradaNombre"
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
-              <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>
-              <path d="M16.5 8.5a5 5 0 010 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-              <path d="M19 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.55"/>
-            </svg>
-          </button>
+            Guardar imagen
+          </a>
         </div>
         <div v-if="enviando" class="sali-cargando" aria-live="polite">
           <div class="lavadora-cargando" aria-hidden="true">
@@ -188,13 +203,65 @@
           </div>
         </div>
       </div>
+      <div v-if="archivoAdjunto" class="sali-adjunto-pendiente" :title="archivoAdjunto.name">
+        <img
+          v-if="archivoPreviewUrl"
+          class="sali-adjunto-vista"
+          :src="archivoPreviewUrl"
+          :alt="esCapturaAdjunta ? 'Captura adjunta' : 'Vista previa del archivo adjunto'"
+        />
+        <div class="sali-adjunto-detalle">
+          <strong>{{ archivoAdjunto.name }}</strong>
+        </div>
+        <button class="sali-adjunto-quitar" type="button" aria-label="Quitar archivo adjunto" @click="quitarAdjunto">
+          <ion-icon :icon="closeOutline" />
+        </button>
+      </div>
       <form class="sali-form" @submit.prevent="enviar(false)">
+        <div class="sali-adjuntos">
+          <button
+            class="sali-adjuntar"
+            type="button"
+            :disabled="enviando || capturandoVista"
+            :aria-expanded="menuAdjuntosAbierto"
+            aria-label="Adjuntar archivo o capturar pantalla"
+            title="Adjuntar"
+            @click="menuAdjuntosAbierto = !menuAdjuntosAbierto"
+          >
+            <ion-icon :icon="addOutline" />
+          </button>
+          <div v-if="menuAdjuntosAbierto" class="sali-adjuntos-menu" role="menu">
+            <button type="button" role="menuitem" @click="abrirSelectorImagen">
+              <ion-icon :icon="imageOutline" /> Imagen
+            </button>
+            <button type="button" role="menuitem" @click="abrirSelectorArchivo">
+              <ion-icon :icon="documentAttachOutline" /> PDF o documento
+            </button>
+            <button type="button" role="menuitem" @click="capturarVistaActual">
+              <ion-icon :icon="cameraOutline" /> Capturar pantalla
+            </button>
+          </div>
+          <input
+            ref="selectorImagen"
+            class="sali-selector-archivo"
+            type="file"
+            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+            @change="seleccionarAdjunto"
+          />
+          <input
+            ref="selectorDocumento"
+            class="sali-selector-archivo"
+            type="file"
+            accept=".pdf,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            @change="seleccionarAdjunto"
+          />
+        </div>
         <textarea
           ref="entradaTexto"
           v-model="pregunta"
           class="sali-input"
           maxlength="2000"
-          placeholder="Pregunta lo que quieras"
+          placeholder="Pregunta o adjunta un archivo"
           @keydown.enter.exact.prevent="enviar(false)"
         ></textarea>
         <button
@@ -202,14 +269,19 @@
           class="sali-mic"
           :class="{ activo: escuchando || reproduciendoVoz }"
           type="button"
-          :disabled="transcribiendo || cargandoModeloVoz"
+          :disabled="transcribiendo || cargandoModeloVoz || capturandoVista"
           :title="reproduciendoVoz ? 'Interrumpir respuesta y hablar' : (conversacionPorVoz ? 'Finalizar conversación por voz' : 'Hablar')"
           :aria-label="reproduciendoVoz ? 'Interrumpir respuesta y hablar' : (conversacionPorVoz ? 'Finalizar conversación por voz' : 'Hablar con el micrófono')"
           @click="controlarMicrofono"
         >
           <ion-icon :icon="reproduciendoVoz ? pauseOutline : (escuchando ? micOffOutline : micOutline)" />
         </button>
-        <button class="sali-enviar" type="submit" :disabled="enviando || !pregunta.trim()" aria-label="Enviar pregunta">
+        <button
+          class="sali-enviar"
+          type="submit"
+          :disabled="enviando || capturandoVista || (!pregunta.trim() && !archivoAdjunto)"
+          :aria-label="archivoAdjunto ? 'Enviar pregunta y archivo' : 'Enviar pregunta'"
+        >
           <ion-icon :icon="sendOutline" />
         </button>
       </form>
@@ -223,20 +295,27 @@ import { IonIcon } from '@ionic/vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { 
-  closeOutline, contractOutline, expandOutline, micOffOutline, micOutline, pauseOutline,
-  sendOutline
+  addOutline, cameraOutline, closeOutline, contractOutline,
+  documentAttachOutline, expandOutline, imageOutline, micOffOutline, micOutline,
+  pauseOutline, sendOutline
 } from 'ionicons/icons'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
 import { useSesion } from '@/composables/useSesion'
 import { useAccesoOperativo } from '@/composables/useAccesoOperativo'
 import { getApiBaseUrl } from '@/composables/useApiConfig'
-import { useSaliAiConfig } from '@/composables/useSaliAiConfig'
 import { obtenerTranscriptor, decodificarAudioParaWhisper } from '@/composables/useTranscripcionLocal'
 import { useOrdenes, type Orden } from '@/composables/useOrdenes'
 import { useApariencia } from '@/composables/useApariencia'
 
-type Mensaje = { rol: 'user' | 'assistant', texto: string }
+type Mensaje = {
+  rol: 'user' | 'assistant'
+  texto: string
+  archivoNombre?: string
+  archivoUrl?: string
+  imagenGeneradaUrl?: string
+  imagenGeneradaNombre?: string
+}
 
 const extraerFechaEntregaSolicitada = (texto: string): string | null => {
   const normalizado = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -361,7 +440,6 @@ const { usuarioActual, rol, esAdministrador } = useSesion()
 const { apariencia } = useApariencia()
 const { funcionesBloqueadas } = useAccesoOperativo()
 const asistenteBloqueado = computed(() => !esAdministrador.value && funcionesBloqueadas.value)
-const { vozSeleccionada } = useSaliAiConfig()
 const { ordenes, cargarOrdenes } = useOrdenes()
 const route = useRoute()
 const router = useRouter()
@@ -371,6 +449,15 @@ const ladoLateral = ref<'izquierda' | 'derecha'>('derecha')
 const pregunta = ref('')
 const enviando = ref(false)
 const mensajes = ref<Mensaje[]>([])
+const selectorImagen = ref<HTMLInputElement | null>(null)
+const selectorDocumento = ref<HTMLInputElement | null>(null)
+const archivoAdjunto = ref<File | null>(null)
+const archivoPreviewUrl = ref<string | null>(null)
+const esCapturaAdjunta = ref(false)
+const capturandoVista = ref(false)
+const menuAdjuntosAbierto = ref(false)
+const mensajeErrorAdjunto = ref('')
+const urlsTemporales = new Set<string>()
 const ultimaOrdenPdf = ref<Orden | null>(null)
 const contenedorMensajes = ref<HTMLElement | null>(null)
 const entradaTexto = ref<HTMLTextAreaElement | null>(null)
@@ -379,6 +466,7 @@ const desplazamientoViewportChat = ref(0)
 const estiloViewportChat = computed(() => ({
   '--sali-alto-visible': `${altoViewportChat.value || window.innerHeight}px`,
   '--sali-desplazamiento-superior': `${desplazamientoViewportChat.value}px`,
+  '--sali-acento': apariencia.appShellHeaderColor,
 }))
 const nombreUsuario = computed(() => usuarioActual.value?.nombre || 'Usuario')
 const nombreSaludo = computed(() =>
@@ -456,255 +544,12 @@ const reproducirBurbujas = () => {
   }
 }
 
-// --- Síntesis de Voz (Text-to-Speech) neuronal vía backend (Edge TTS) ---
-const sintesisDisponible = ref(false)
+// El escritorio muestra las respuestas sin sintetizar voz.
 const reproduciendoVoz = ref(false)
-const mensajeVozActivo = ref<number | null>(null)
-const reproductorAudio = ref<HTMLAudioElement | null>(null)
-let solicitudVoz = 0
-let cancelarAudioActivo: (() => void) | null = null
-let temporizadorReinicioEscucha: ReturnType<typeof setTimeout> | null = null
-
-const reanudarTrasRespuesta = () => {
-  if (temporizadorReinicioEscucha) clearTimeout(temporizadorReinicioEscucha)
-  // Evita que el micrófono capture el final de la voz de Burbujita.
-  temporizadorReinicioEscucha = setTimeout(() => {
-    temporizadorReinicioEscucha = null
-    reanudarConversacionPorVoz()
-  }, 650)
-}
-
-// Permanece activa desde el primer toque del micrófono hasta que el usuario lo toca otra vez.
 const conversacionPorVoz = ref(false)
-
-const obtenerVozFemeninaEspanol = (): SpeechSynthesisVoice | null => {
-  if (!('speechSynthesis' in window)) return null
-  const voces = window.speechSynthesis.getVoices()
-  const vocesEspanol = voces.filter((v) => v.lang.startsWith('es'))
-
-  // Palabras clave asociadas habitualmente a voces femeninas en navegadores / SO
-  const palabrasClaveMujer = ['female', 'femenina', 'sabina', 'monica', 'paulina', 'helena', 'victoria', 'zira', 'lucia', 'maria', 'mia']
-  
-  const vozFemenina = vocesEspanol.find((v) => 
-    palabrasClaveMujer.some((nombre) => v.name.toLowerCase().includes(nombre))
-  )
-
-  // Retorna la voz femenina si existe, de lo contrario cae en la primera voz en español
-  return vozFemenina || vocesEspanol[0] || null
-}
-
-// Reemplaza cualquier tabla en formato Markdown por una frase genérica: en modo voz
-// nunca se leen datos tabulares (montos, gastos, listados), solo se avisa que la
-// información ya está disponible para leer en el chat.
-const limpiarMarkdownParaVoz = (texto: string): string => {
-  const textoSinTablas = texto.replace(/(^\|.*\|[ \t]*$\n?){2,}/gm, 'Aquí está tu información. ')
-  return textoSinTablas
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/[*_~#>-]/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u200D]/gu, '')
-    .replace(/\n+/g, '. ')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
-}
-
-// Respaldo nativo del navegador, solo se usa si falla el servidor de voz
-const hablarTextoNativo = (texto: string) => {
-  if (!('speechSynthesis' in window)) return
-  window.speechSynthesis.cancel()
-
-  const elocucion = new SpeechSynthesisUtterance(texto)
-  elocucion.lang = 'es-419'
-  elocucion.rate = 1.2
-  elocucion.pitch = 1.1
-
-  const vozFemenina = obtenerVozFemeninaEspanol()
-  if (vozFemenina) elocucion.voice = vozFemenina
-
-  elocucion.onstart = () => { reproduciendoVoz.value = true }
-  elocucion.onend = () => {
-    reproduciendoVoz.value = false
-    mensajeVozActivo.value = null
-    reanudarTrasRespuesta()
-  }
-  elocucion.onerror = () => {
-    reproduciendoVoz.value = false
-    mensajeVozActivo.value = null
-    reanudarTrasRespuesta()
-  }
-
-  window.speechSynthesis.speak(elocucion)
-}
-
-// `alFinalizar`, si se pasa, reemplaza el comportamiento por defecto de reanudar
-// la conversación por voz al terminar (se usa, por ejemplo, para cerrar el chat
-// después de una despedida).
-const hablarTexto = async (texto: string, indiceMensaje?: number, alFinalizar?: () => void) => {
-  if (indiceMensaje !== undefined && mensajeVozActivo.value === indiceMensaje && reproduciendoVoz.value) {
-    detenerVoz()
-    return
-  }
-
-  detenerVoz()
-  const solicitudActual = ++solicitudVoz
-  const textoLimpio = limpiarMarkdownParaVoz(texto)
-  if (!textoLimpio) {
-    alFinalizar?.()
-    return
-  }
-
-  reproduciendoVoz.value = true
-  mensajeVozActivo.value = indiceMensaje ?? null
-  try {
-    const respuesta = await fetch(`${getApiBaseUrl()}/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto: textoLimpio, voz: vozSeleccionada.value })
-    })
-    if (!respuesta.ok) throw new Error('tts')
-
-    const blob = await respuesta.blob()
-    if (solicitudVoz !== solicitudActual) return
-    const url = URL.createObjectURL(blob)
-    const audio = new Audio(url)
-    audio.playbackRate = 1.18
-    reproductorAudio.value = audio
-
-    const finalizarAudio = () => {
-      if (solicitudVoz !== solicitudActual) return
-      reproduciendoVoz.value = false
-      mensajeVozActivo.value = null
-      URL.revokeObjectURL(url)
-      if (alFinalizar) {
-        alFinalizar()
-      } else {
-        reanudarTrasRespuesta()
-      }
-    }
-    audio.onended = finalizarAudio
-    audio.onerror = finalizarAudio
-
-    await audio.play()
-  } catch {
-    if (solicitudVoz !== solicitudActual) return
-    reproduciendoVoz.value = false
-    mensajeVozActivo.value = null
-    if (alFinalizar) alFinalizar()
-    else reanudarTrasRespuesta()
-    // No se usa la voz nativa como respaldo: cada dispositivo ofrece voces
-    // distintas y podría reemplazar la voz que el usuario eligió.
-  }
-}
-
-const dividirRespuestaParaVoz = (texto: string): string[] => {
-  const oraciones = texto.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g) ?? [texto]
-  return oraciones.flatMap((oracion) => {
-    const limpia = oracion.trim()
-    if (limpia.length <= 220) return limpia ? [limpia] : []
-
-    const partes: string[] = []
-    let parte = ''
-    limpia.split(/\s+/).forEach((palabra) => {
-      if (parte && `${parte} ${palabra}`.length > 220) {
-        partes.push(parte)
-        parte = palabra
-      } else {
-        parte = `${parte}${parte ? ' ' : ''}${palabra}`
-      }
-    })
-    if (parte) partes.push(parte)
-    return partes
-  })
-}
-
-// Reproduce un fragmento mientras lo revela. Esto evita mostrar una respuesta
-// completa antes de que Burbujita haya terminado de decirla.
-const reproducirFragmentoProgresivo = async (
-  fragmento: string,
-  indiceMensaje: number,
-  solicitudActual: number,
-): Promise<boolean> => {
-  const textoVoz = limpiarMarkdownParaVoz(fragmento)
-  if (!textoVoz || solicitudVoz !== solicitudActual) return false
-
-  try {
-    const respuesta = await fetch(`${getApiBaseUrl()}/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto: textoVoz, voz: vozSeleccionada.value }),
-    })
-    if (!respuesta.ok || solicitudVoz !== solicitudActual) return false
-
-    const url = URL.createObjectURL(await respuesta.blob())
-    const audio = new Audio(url)
-    audio.playbackRate = 1.18
-    reproductorAudio.value = audio
-
-    return await new Promise<boolean>((resolver) => {
-      let terminado = false
-      let posicion = 0
-      let temporizadorTexto: ReturnType<typeof setInterval> | null = null
-
-      const anexar = (cantidad: number) => {
-        const mensaje = mensajes.value[indiceMensaje]
-        if (!mensaje || posicion >= fragmento.length) return
-        mensaje.texto += fragmento.slice(posicion, posicion + cantidad)
-        posicion += cantidad
-        void desplazarAlFinal()
-      }
-
-      const finalizar = (completo: boolean) => {
-        if (terminado) return
-        terminado = true
-        if (temporizadorTexto) clearInterval(temporizadorTexto)
-        if (completo) anexar(fragmento.length)
-        if (reproductorAudio.value === audio) reproductorAudio.value = null
-        if (cancelarAudioActivo) cancelarAudioActivo = null
-        URL.revokeObjectURL(url)
-        resolver(completo && solicitudVoz === solicitudActual)
-      }
-
-      cancelarAudioActivo = () => finalizar(false)
-      audio.onended = () => finalizar(true)
-      audio.onerror = () => finalizar(false)
-      audio.onplay = () => {
-        // Ritmo visual cercano al habla; al terminar el audio se completa cualquier letra pendiente.
-        temporizadorTexto = setInterval(() => anexar(2), 35)
-      }
-      void audio.play().catch(() => finalizar(false))
-    })
-  } catch {
-    return false
-  }
-}
-
-const hablarRespuestaProgresivamente = async (texto: string, indiceMensaje: number) => {
-  detenerVoz()
-  const solicitudActual = ++solicitudVoz
-  reproduciendoVoz.value = true
-  mensajeVozActivo.value = indiceMensaje
-
-  for (const fragmento of dividirRespuestaParaVoz(texto)) {
-    const pudoContinuar = await reproducirFragmentoProgresivo(fragmento, indiceMensaje, solicitudActual)
-    if (!pudoContinuar) return
-  }
-
-  if (solicitudVoz === solicitudActual) {
-    reproduciendoVoz.value = false
-    mensajeVozActivo.value = null
-    reanudarTrasRespuesta()
-  }
-}
-
 const detenerVoz = () => {
-  solicitudVoz += 1
-  cancelarAudioActivo?.()
-  reproductorAudio.value?.pause()
-  reproductorAudio.value = null
   if ('speechSynthesis' in window) window.speechSynthesis.cancel()
   reproduciendoVoz.value = false
-  mensajeVozActivo.value = null
 }
 
 // --- Render de mensajes con soporte de Markdown ---
@@ -852,6 +697,136 @@ const normalizarLlamado = (texto: string) => texto
   .replace(/\s+/g, ' ')
   .trim()
 
+const EXTENSIONES_ADJUNTAS = new Set([
+  'jpg', 'jpeg', 'png', 'webp', 'pdf', 'docx', 'xlsx'
+])
+const LIMITE_ADJUNTO_BYTES = 5 * 1024 * 1024
+
+const crearUrlTemporal = (archivo: Blob) => {
+  const url = URL.createObjectURL(archivo)
+  urlsTemporales.add(url)
+  return url
+}
+
+const esArchivoImagen = (archivo: File) =>
+  /\.(?:jpe?g|png|webp)$/i.test(archivo.name)
+
+const quitarAdjunto = () => {
+  const url = archivoPreviewUrl.value
+  if (url && !mensajes.value.some((mensaje) => mensaje.archivoUrl === url)) {
+    URL.revokeObjectURL(url)
+    urlsTemporales.delete(url)
+  }
+  archivoAdjunto.value = null
+  archivoPreviewUrl.value = null
+  esCapturaAdjunta.value = false
+  mensajeErrorAdjunto.value = ''
+}
+
+const establecerAdjunto = (archivo: File, esCaptura = false) => {
+  const extension = archivo.name.split('.').pop()?.toLowerCase() || ''
+  if (!EXTENSIONES_ADJUNTAS.has(extension)) {
+    mensajeErrorAdjunto.value = 'Ese formato no está permitido. Usa PDF, una imagen, DOCX o XLSX.'
+    return false
+  }
+  if (archivo.size > LIMITE_ADJUNTO_BYTES) {
+    mensajeErrorAdjunto.value = 'El archivo supera el límite de 5 MB.'
+    return false
+  }
+
+  quitarAdjunto()
+  archivoAdjunto.value = archivo
+  esCapturaAdjunta.value = esCaptura
+  if (esArchivoImagen(archivo)) archivoPreviewUrl.value = crearUrlTemporal(archivo)
+  menuAdjuntosAbierto.value = false
+  return true
+}
+
+const seleccionarAdjunto = (evento: Event) => {
+  const selector = evento.target as HTMLInputElement
+  const archivo = selector.files?.[0]
+  selector.value = ''
+  if (archivo) establecerAdjunto(archivo)
+}
+
+const abrirSelectorImagen = () => {
+  menuAdjuntosAbierto.value = false
+  selectorImagen.value?.click()
+}
+
+const abrirSelectorArchivo = () => {
+  menuAdjuntosAbierto.value = false
+  selectorDocumento.value?.click()
+}
+
+const capturarVistaActual = async () => {
+  menuAdjuntosAbierto.value = false
+  if (capturandoVista.value || enviando.value) return
+  if (archivoAdjunto.value) {
+    mensajeErrorAdjunto.value = 'Quita el archivo adjunto antes de capturar la pantalla.'
+    return
+  }
+
+  capturandoVista.value = true
+  mensajeErrorAdjunto.value = ''
+  try {
+    const area = document.body
+    const ancho = document.documentElement.clientWidth || window.innerWidth
+    const alto = document.documentElement.clientHeight || window.innerHeight
+    if (!ancho || !alto) {
+      throw new Error('No encontré una pantalla visible para capturar.')
+    }
+    const { default: html2canvas } = await import('html2canvas')
+    const canvas = await html2canvas(area, {
+      backgroundColor: '#ffffff',
+      foreignObjectRendering: true,
+      height: alto,
+      logging: false,
+      onclone: (documentoClonado) => {
+        documentoClonado.querySelectorAll('.sali-capa, .asistente-sali').forEach((elemento) => elemento.remove())
+      },
+      scale: Math.min(1, 1400 / ancho),
+      useCORS: true,
+      width: ancho,
+      windowHeight: alto,
+      windowWidth: ancho,
+    })
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, 'image/jpeg', 0.72)
+    })
+    if (!blob) throw new Error('No se pudo preparar la vista previa de la captura.')
+    const captura = new File([blob], 'captura-vista.jpg', { type: 'image/jpeg' })
+    if (!establecerAdjunto(captura, true)) return
+  } catch (error) {
+    mensajeErrorAdjunto.value = error instanceof Error
+      ? error.message
+      : 'No se pudo capturar la vista actual.'
+  } finally {
+    capturandoVista.value = false
+  }
+}
+
+const solicitaCaptura = (texto: string) => {
+  const normalizado = normalizarLlamado(texto)
+  const mencionaVista = /\b(?:pantalla|vista|seccion|aplicacion|app)\b/.test(normalizado)
+  const pideCaptura = /^(?:(?:por favor|burbujita)\s+)?(?:captura|capturar|toma|tomar|mira|mirar|revisa|revisar|analiza|analizar|observa|observar)\b/.test(normalizado)
+  const pideCapturaDirecta = /^(?:toma|tomar|haz|hacer|saca|sacar)\s+(?:una\s+)?(?:captura|pantallazo)\b/.test(normalizado)
+  const preguntaPorVista = /\bque\s+(?:ves|aparece)\s+en\s+(?:mi\s+)?(?:pantalla|vista|app)\b/.test(normalizado)
+  return pideCapturaDirecta || (pideCaptura && mencionaVista) || preguntaPorVista
+}
+
+const extraerPromptImagen = (texto: string): string | null => {
+  const comando = texto.match(
+    /^(?:(?:por favor|quiero que)\s+)?(?:genera(?:r|s)?|generes|crea(?:r|s)?|crees|dibuja(?:r|s)?|dibujes|ilustra(?:r|s)?|ilustres|haz(?:me)?)\s+(?:me\s+)?(?:una?\s+)?(?:imagen|ilustraci[oó]n|dibujo|foto)(?:\s+(?:de|del|sobre|para))?\s*([\s\S]*)$/i,
+  )
+  const solicitud = texto.match(
+    /^quiero\s+(?:una?\s+)?(?:imagen|ilustraci[oó]n|dibujo|foto)(?:\s+(?:de|del|sobre|para))?\s*([\s\S]*)$/i,
+  )
+  if (comando) return comando[1].trim()
+  if (solicitud) return solicitud[1].trim()
+  return null
+}
+
 const solicitaAbrirGuia = (texto: string) => {
   const normalizado = normalizarLlamado(texto)
   const accionNavegacion = /\b(abre|abrir|llevame|lleva|ir|ve|vamos|entra|muestra|mostrar|consultar|consulta|buscar|busca|quiero ver|quiero abrir|quiero ir|navega|redirige)\b/
@@ -888,10 +863,18 @@ const esTranscripcionDeSilencio = (texto: string) =>
 
 // `esPorVoz` determina si la consulta proviene del micrófono
 const enviar = async (esPorVoz = false) => {
-  const texto = pregunta.value.trim()
-  if (!texto || enviando.value) return
+  const archivoEnviado = archivoAdjunto.value
+  const textoUsuario = pregunta.value.trim()
+  const texto = textoUsuario || (archivoEnviado ? 'Analiza el archivo adjunto y resume su contenido.' : '')
+  if (!texto || enviando.value || capturandoVista.value) return
   detenerVoz()
   detenerMicrofono()
+
+  if (!archivoEnviado && solicitaCaptura(texto)) {
+    await capturarVistaActual()
+    return
+  }
+  const promptImagen = archivoEnviado ? null : extraerPromptImagen(texto)
 
   if (esPorVoz && esFraseInterrupcion(texto)) {
     pregunta.value = ''
@@ -901,46 +884,92 @@ const enviar = async (esPorVoz = false) => {
 
   // Si el usuario se está despidiendo, Burbujita responde brevemente y cierra el chat,
   // deteniendo por completo la conversación (por texto o por voz).
-  if (esFraseDespedida(texto)) {
+  if (!archivoEnviado && esFraseDespedida(texto)) {
     const despedida = '¡De nada! 🫧 Que tengas un buen día.'
     mensajes.value.push({ rol: 'user', texto })
     mensajes.value.push({ rol: 'assistant', texto: despedida })
     pregunta.value = ''
     void desplazarAlFinal()
 
-    if (esPorVoz && conversacionPorVoz.value) {
-      // Se dice la despedida en voz alta y, al terminar, se cierra el chat.
-      void hablarTexto(despedida, mensajes.value.length - 1, () => cerrar())
-    } else {
       setTimeout(() => cerrar(), 600)
-    }
     return
   }
 
   const historial = mensajes.value.slice(-12)
-  mensajes.value.push({ rol: 'user', texto })
+  menuAdjuntosAbierto.value = false
+  const archivoUrl = archivoEnviado && esArchivoImagen(archivoEnviado)
+    ? archivoPreviewUrl.value || crearUrlTemporal(archivoEnviado)
+    : undefined
+  mensajes.value.push({
+    rol: 'user',
+    texto: textoUsuario || (esCapturaAdjunta.value ? '' : texto),
+    archivoNombre: archivoEnviado?.name,
+    archivoUrl: archivoUrl || undefined,
+  })
   pregunta.value = ''
+  quitarAdjunto()
   enviando.value = true
   try {
-    if (solicitaAbrirGuia(texto)) {
+    if (!archivoEnviado && solicitaAbrirGuia(texto)) {
       const respuestaGuia = 'Te llevo a la Guía, donde podrás consultar la información y los tutoriales de la aplicación.'
       mensajes.value.push({ rol: 'assistant', texto: respuestaGuia })
-      if (esPorVoz && conversacionPorVoz.value) void hablarTexto(respuestaGuia, mensajes.value.length - 1)
       await router.push('/tabs/guia')
       return
     }
 
-    const solicitudPdf = /\b(pdf|documento|archivo)\b/i.test(texto)
+    if (promptImagen !== null) {
+      if (!promptImagen) {
+        mensajes.value.push({
+          rol: 'assistant',
+          texto: 'Claro. Dime qué imagen quieres que cree y con qué estilo.',
+        })
+        return
+      }
+
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), 180000)
+      try {
+        const respuesta = await fetch(`${getApiBaseUrl()}/ayuda-ia/imagen`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: promptImagen }),
+          signal: controller.signal,
+        })
+        if (!respuesta.ok) {
+          const datos = await respuesta.json()
+          throw new Error(datos?.error || 'No se pudo generar la imagen.')
+        }
+        const blob = await respuesta.blob()
+        if (!blob.type.startsWith('image/')) {
+          throw new Error('El servicio no devolvió una imagen válida.')
+        }
+        const textoImagen = 'Aquí está la imagen que pediste.'
+        let extensionImagen = 'png'
+        if (blob.type === 'image/jpeg') extensionImagen = 'jpg'
+        else if (blob.type === 'image/webp') extensionImagen = 'webp'
+        mensajes.value.push({
+          rol: 'assistant',
+          texto: textoImagen,
+          imagenGeneradaUrl: crearUrlTemporal(blob),
+          imagenGeneradaNombre: `burbujita-imagen.${extensionImagen}`,
+        })
+      } finally {
+        clearTimeout(timeoutId)
+      }
+      return
+    }
+
+    const solicitudPdf = !archivoEnviado && /\b(pdf|documento|archivo)\b/i.test(texto)
     const solicitudNumeroOrden = texto.match(/\borden(?:\s*(?:n(?:u|ú)mero)?\.?)?\s*#?\s*(\d{1,8})\b/i)
     const edicionPdf = ultimaOrdenPdf.value ? aplicarEdicionesPdfOrden(ultimaOrdenPdf.value, texto) : null
     const intencionDeEditarPdf = /\b(cambia|cambiar|modifica|modificar|edita|editar|pon|poner|ajusta|ajustar|quita|quitar|elimina|eliminar)\b/i.test(texto)
-    if (!solicitudPdf && ultimaOrdenPdf.value && edicionPdf?.cambios.length) {
+    if (!archivoEnviado && !solicitudPdf && ultimaOrdenPdf.value && edicionPdf?.cambios.length) {
       ultimaOrdenPdf.value = edicionPdf.orden
       const respuestaEdicion = `Listo. Para el PDF de la orden ${ultimaOrdenPdf.value.numero} ajusté: ${edicionPdf.cambios.join(', ')}. La orden guardada no se modifica. Pídeme el PDF de nuevo cuando quieras descargarlo.`
       mensajes.value.push({ rol: 'assistant', texto: respuestaEdicion })
       return
     }
-    if (!solicitudPdf && ultimaOrdenPdf.value && intencionDeEditarPdf) {
+    if (!archivoEnviado && !solicitudPdf && ultimaOrdenPdf.value && intencionDeEditarPdf) {
       const respuestaAclaracion = 'Puedo personalizar para el PDF el cliente, teléfono, correo, fechas y hora, prendas, detalles, estado, pago, subtotal, descuento, total y los servicios. Indica el campo y su nuevo valor, por ejemplo: “cambia el cliente a Ana López” o “servicio 1 cantidad a 3”. La orden guardada no se modifica.'
       mensajes.value.push({ rol: 'assistant', texto: respuestaAclaracion })
       return
@@ -962,9 +991,7 @@ const enviar = async (esPorVoz = false) => {
       const { descargarPdfOrden } = await import('@/utils/documentosOrden')
       descargarPdfOrden(ordenPdf)
       const respuestaPdf = `Listo. Generé el PDF de la orden ${ordenPdf.numero}${cambiosPdf.length ? `. Apliqué los cambios de ${cambiosPdf.join(', ')}` : ''} y comenzó la descarga. La orden guardada no se modifica.`
-      const responderConVoz = esPorVoz && conversacionPorVoz.value
       mensajes.value.push({ rol: 'assistant', texto: respuestaPdf })
-      if (responderConVoz) void hablarTexto(respuestaPdf, mensajes.value.length - 1)
       return
     }
 
@@ -972,17 +999,31 @@ const enviar = async (esPorVoz = false) => {
     const timeoutId = setTimeout(() => controller.abort(), 180000)
     let respuestaTexto: string
     try {
-      const respuesta = await fetch(`${getApiBaseUrl()}/ayuda-ia`, {
+      const solicitud: RequestInit = {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        signal: controller.signal,
+      }
+      if (archivoEnviado) {
+        const formulario = new FormData()
+        formulario.append('mensaje', texto)
+        formulario.append('historial', JSON.stringify(historial))
+        formulario.append('usuario', JSON.stringify({
+          nombre: nombreUsuario.value,
+          rol: rol.value || 'usuario',
+        }))
+        formulario.append('vista', JSON.stringify(vistaActual.value))
+        formulario.append('archivo', archivoEnviado, archivoEnviado.name)
+        solicitud.body = formulario
+      } else {
+        solicitud.headers = { 'Content-Type': 'application/json' }
+        solicitud.body = JSON.stringify({
           mensaje: texto,
           historial,
           usuario: { nombre: nombreUsuario.value, rol: rol.value || 'usuario' },
           vista: vistaActual.value,
-        }),
-        signal: controller.signal
-      })
+        })
+      }
+      const respuesta = await fetch(`${getApiBaseUrl()}/ayuda-ia`, solicitud)
 
       const datos = await respuesta.json()
       if (!respuesta.ok) throw new Error(datos?.error || 'No se pudo consultar la ayuda.')
@@ -991,12 +1032,7 @@ const enviar = async (esPorVoz = false) => {
       clearTimeout(timeoutId)
     }
 
-    const responderConVoz = esPorVoz && conversacionPorVoz.value
     mensajes.value.push({ rol: 'assistant', texto: respuestaTexto })
-    // En voz, si la respuesta trae una tabla (por ejemplo un desglose de gastos),
-    // limpiarMarkdownParaVoz la reemplaza automáticamente por un aviso genérico;
-    // el contenido completo siempre queda visible y bien formateado en el chat.
-    if (responderConVoz) void hablarTexto(respuestaTexto, mensajes.value.length - 1)
   } catch (error) {
     let mensajeError = 'No se pudo conectar con la ayuda.'
     if (error instanceof Error) {
@@ -1006,9 +1042,7 @@ const enviar = async (esPorVoz = false) => {
         mensajeError = error.message
       }
     }
-    const responderConVoz = esPorVoz && conversacionPorVoz.value
     mensajes.value.push({ rol: 'assistant', texto: mensajeError })
-    if (responderConVoz) void hablarTexto(mensajeError, mensajes.value.length - 1)
   } finally {
     enviando.value = false
     if (esPorVoz && conversacionPorVoz.value) reanudarConversacionPorVoz()
@@ -1397,11 +1431,6 @@ watch(enviando, (estaEnviando) => {
 })
 
 onMounted(() => {
-  sintesisDisponible.value = true
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.onvoiceschanged = () => obtenerVozFemeninaEspanol()
-  }
-
   if (!esEntornoElectron()) {
     usaSpeechRecognitionNativo.value = !!(
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
@@ -1423,7 +1452,8 @@ onMounted(() => {
 onUnmounted(() => {
   conversacionPorVoz.value = false
   cancelarEnvioVoz = true
-  if (temporizadorReinicioEscucha) clearTimeout(temporizadorReinicioEscucha)
+  for (const url of urlsTemporales) URL.revokeObjectURL(url)
+  urlsTemporales.clear()
   detenerVoz()
   detenerMicrofono()
   detenerFrasesCarga()
@@ -1436,44 +1466,17 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.sali-btn-leer {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin-left: 6px;
-  border-radius: 50%;
-  background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, .06);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .08);
-  color: #4a90d9;
-  cursor: pointer;
-  transition: transform .15s ease, box-shadow .15s ease;
-}
-.sali-btn-leer:hover {
-  transform: scale(1.08);
-}
-.sali-btn-leer.activo {
-  background: #4a90d9;
-  color: #fff;
-  animation: pulso-voz 1s infinite;
-}
-@keyframes pulso-voz {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(74, 144, 217, .4); }
-  50%      { box-shadow: 0 0 0 6px rgba(74, 144, 217, 0); }
-}
-
-.asistente-sali { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 30010; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; padding: 12px 17px; background: linear-gradient(135deg, #126f9a, #1e4f8e); color: #fff; box-shadow: 0 12px 28px rgba(10, 67, 111, .32); display: flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 800; cursor: pointer; transition: transform .18s ease, background .18s ease; }
+.asistente-sali { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 30010; display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 1px solid rgba(255,255,255,.74); border-radius: 50%; background: radial-gradient(circle at 30% 18%, rgba(255,255,255,.34), transparent 38%), linear-gradient(145deg, color-mix(in srgb, var(--sali-acento, #126f9a) 72%, #63e4ef), color-mix(in srgb, var(--sali-acento, #126f9a) 88%, #08172e)); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 9px 22px rgba(5,25,48,.34), 0 0 0 4px rgba(255,255,255,.08), 0 0 21px color-mix(in srgb, var(--sali-acento, #126f9a) 34%, transparent); cursor: pointer; transition: transform .2s ease, box-shadow .2s ease, filter .2s ease; isolation: isolate; }
 .asistente-sali-izquierda { right: auto; left: 24px; }
 .asistente-sali ion-icon { font-size: 21px; }
-.asistente-sali:hover, .asistente-sali:focus-visible { background: #0d2b4e; transform: translateY(-2px); outline: none; }
+.asistente-sali:hover:not(:disabled) { transform: translateY(-4px) scale(1.06); filter: brightness(1.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 15px 32px rgba(5,25,48,.44), 0 0 0 6px rgba(255,255,255,.1), 0 0 30px color-mix(in srgb, var(--sali-acento, #126f9a) 48%, transparent); }
+.asistente-sali:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 .asistente-sali:disabled { cursor: not-allowed; opacity: .5; filter: grayscale(.45); transform: none; }
 .asistente-sali::before, .asistente-sali::after { content: ''; position: absolute; inset: -7px; border: 2px solid rgba(146, 241, 255, .9); border-radius: inherit; opacity: 0; pointer-events: none; }
-.asistente-sali.modo-voz-activo { background: linear-gradient(135deg, #0f819f, #385bd4); box-shadow: 0 0 0 5px rgba(88, 224, 244, .18), 0 12px 30px rgba(30, 106, 199, .45); }
+.asistente-sali.modo-voz-activo { background: radial-gradient(circle at 30% 18%, rgba(255,255,255,.38), transparent 38%), linear-gradient(145deg, #12a9b5, #385bd4); box-shadow: 0 0 0 5px rgba(88, 224, 244, .18), 0 12px 30px rgba(30, 106, 199, .45); }
 .asistente-sali.modo-voz-activo::before { animation: ondas-burbujita 1.7s ease-out infinite; }
 .asistente-sali.modo-voz-activo::after { animation: ondas-burbujita 1.7s ease-out .62s infinite; }
-.asistente-sali.hablando { background: linear-gradient(135deg, #6d48d8, #198abd); animation: brillo-burbujita .85s ease-in-out infinite alternate; }
+.asistente-sali.hablando { background: radial-gradient(circle at 30% 18%, rgba(255,255,255,.38), transparent 38%), linear-gradient(145deg, #6d48d8, #198abd); animation: brillo-burbujita .85s ease-in-out infinite alternate; }
 .asistente-sali .sali-logo { z-index: 1; }
 @keyframes ondas-burbujita { 0% { transform: scale(.82); opacity: .85; } 100% { transform: scale(1.65); opacity: 0; } }
 @keyframes brillo-burbujita { from { filter: brightness(1); } to { filter: brightness(1.26); } }
@@ -1486,45 +1489,16 @@ onUnmounted(() => {
 .sali-logo-ojo { position: absolute; z-index: 2; top: 20px; width: 2px; height: 3px; border-radius: 50%; background: #103b5b; }.ojo-a { left: 13px; }.ojo-b { left: 19px; }
 .sali-logo-sonrisa { position: absolute; z-index: 2; left: 14px; top: 24px; width: 7px; height: 3px; border-bottom: 1.5px solid #103b5b; border-radius: 0 0 8px 8px; }
 .sali-logo-burbuja { position: absolute; z-index: 4; border-radius: 50%; background: #ddfbff; box-shadow: 0 0 4px rgba(255,255,255,.8); animation: sali-burbujas 1.8s ease-in infinite; }.b-uno { top: -5px; right: -5px; width: 6px; height: 6px; }.b-dos { top: -10px; right: 1px; width: 3px; height: 3px; animation-delay: .5s; }
-.sali-logo-mini { width: 22px; height: 25px; border-width: 1.5px; border-radius: 7px; box-shadow: inset 0 1px 0 rgba(255,255,255,.42), 0 0 8px rgba(83, 220, 238, .38); }.sali-logo-mini::after { display: none; }.sali-logo-mini .sali-logo-tambor { left: 4px; top: 7px; width: 11px; height: 11px; border-width: 1.5px; }.sali-logo-mini .sali-logo-sonrisa { left: 9px; top: 15px; width: 4px; height: 2px; border-width: 1px; }
-
-/* Burbujitas que nacen del centro del tambor del ícono flotante (botón cerrado) */
-.burbuja-boton {
-  position: absolute;
-  left: 9.5px; /* centro horizontal del tambor mini (left:4px + width:11px / 2) */
-  top: 12.5px; /* centro vertical del tambor mini (top:7px + height:11px / 2) */
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(120, 210, 235, .55) 70%);
-  box-shadow: 0 0 5px rgba(255,255,255,.75);
-  opacity: 0;
-  pointer-events: none;
-  z-index: 6;
-  transform: translate(-50%, -50%);
-}
-.burbuja-boton-izq { animation: sali-burbuja-boton-izq 3s ease-in infinite; }
-.burbuja-boton-der { animation: sali-burbuja-boton-der 3s ease-in infinite .1s; }
-
-@keyframes sali-burbuja-boton-izq {
-  0%   { opacity: 0; transform: translate(-50%, -50%) translate(0, 0) scale(.35); }
-  6%   { opacity: 1; }
-  38%  { transform: translate(-50%, -50%) translate(-8px, -16px) scale(.9); opacity: .95; }
-  55%  { transform: translate(-50%, -50%) translate(-12px, -23px) scale(1.5); opacity: .55; }
-  63%  { transform: translate(-50%, -50%) translate(-13px, -25px) scale(2.1); opacity: 0; }
-  100% { opacity: 0; transform: translate(-50%, -50%) translate(-13px, -25px) scale(2.1); }
-}
-@keyframes sali-burbuja-boton-der {
-  0%   { opacity: 0; transform: translate(-50%, -50%) translate(0, 0) scale(.35); }
-  6%   { opacity: 1; }
-  38%  { transform: translate(-50%, -50%) translate(8px, -18px) scale(.9); opacity: .95; }
-  55%  { transform: translate(-50%, -50%) translate(12px, -25px) scale(1.5); opacity: .55; }
-  63%  { transform: translate(-50%, -50%) translate(13px, -27px) scale(2.1); opacity: 0; }
-  100% { opacity: 0; transform: translate(-50%, -50%) translate(13px, -27px) scale(2.1); }
-}
+.sali-logo-mini { width: 22px; height: 25px; border-width: 1.5px; border-radius: 7px; transform: scale(1.15); box-shadow: inset 0 1px 0 rgba(255,255,255,.42), 0 0 8px rgba(83, 220, 238, .38); }
+.sali-logo-mini::after { content: 'IA'; display: grid; place-items: center; right: -10px; bottom: -5px; width: 17px; height: 12px; border-radius: 999px; background: linear-gradient(135deg, #a855f7, #25c9d8); font-size: 5px; box-shadow: 0 2px 6px rgba(18, 58, 102, .3), 0 0 8px rgba(83, 220, 238, .4); }
+.sali-logo-mini .sali-logo-tambor { left: 4px; top: 7px; width: 11px; height: 11px; border-width: 1.5px; }
+.sali-logo-mini .sali-logo-ojo { top: 9px; width: 1.5px; height: 2px; background: #eaffff; box-shadow: 0 0 2px rgba(255,255,255,.8); }
+.sali-logo-mini .ojo-a { left: 7px; }
+.sali-logo-mini .ojo-b { left: 10px; }
+.sali-logo-mini .sali-logo-sonrisa { left: 7.5px; top: 12px; width: 4px; height: 3px; border-width: 1px; border-color: #eaffff; }
 
 /* Panel del chat: contenedor relativo para poder colocar la decoración de fondo */
-.sali-contenido { position: relative; overflow: hidden; height: min(650px, calc(var(--sali-alto-visible, 86vh) - 28px)); padding: 20px; display: flex; flex-direction: column; gap: 12px; background: radial-gradient(circle at 100% 0%, rgba(94, 224, 255, .35) 0%, transparent 45%), radial-gradient(circle at 0% 100%, rgba(140, 110, 255, .28) 0%, transparent 50%), linear-gradient(160deg, #dff3fb 0%, #e7effa 45%, #eef2fb 100%); }
+.sali-contenido { position: relative; overflow: hidden; height: min(650px, calc(var(--sali-alto-visible, 86vh) - 28px)); padding: 20px; display: flex; flex-direction: column; gap: 12px; background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--sali-acento, #4f9db5) 27%, transparent) 0%, transparent 45%), radial-gradient(circle at 0% 100%, color-mix(in srgb, var(--sali-acento, #4f9db5) 18%, transparent) 0%, transparent 50%), linear-gradient(160deg, color-mix(in srgb, var(--sali-acento, #4f9db5) 12%, #f5fbff) 0%, color-mix(in srgb, var(--sali-acento, #4f9db5) 7%, #eaf0f8) 45%, #eef2fb 100%); }
 
 /* Capa decorativa: burbujas y espuma, siempre detrás del contenido y sin capturar clics */
 .sali-fondo-decor { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
@@ -1534,8 +1508,8 @@ onUnmounted(() => {
   position: absolute;
   bottom: -20px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.92), rgba(120, 210, 235, .35) 70%);
-  box-shadow: 0 0 10px rgba(255,255,255,.5);
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.92), color-mix(in srgb, var(--sali-acento, #4f9db5) 42%, #dffaff) 70%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--sali-acento, #4f9db5) 28%, transparent);
   animation-name: sali-burbuja-subir-dinamica;
   animation-timing-function: linear;
   animation-iteration-count: 1;
@@ -1562,8 +1536,8 @@ onUnmounted(() => {
   position: absolute;
   top: 0;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(120, 210, 235, .55) 70%);
-  box-shadow: 0 0 8px rgba(255,255,255,.65);
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), color-mix(in srgb, var(--sali-acento, #4f9db5) 50%, #dffaff) 70%);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--sali-acento, #4f9db5) 36%, transparent);
   animation: sali-burbuja-asentar .3s ease-out;
 }
 
@@ -1593,17 +1567,19 @@ onUnmounted(() => {
 .espuma-der::after  { width: 22px; height: 22px; right: 55px; bottom: 34px; }
 
 /* El contenido real siempre por encima de la decoración de fondo */
-.sali-header, .sali-mensajes, .sali-form, .sali-aviso { position: relative; z-index: 1; }
+.sali-header, .sali-mensajes, .sali-form, .sali-aviso, .sali-adjunto-pendiente { position: relative; z-index: 1; }
 
 .sali-header, .sali-header-left, .sali-form { display: flex; }
-.sali-header { align-items: flex-start; justify-content: space-between; padding: 2px 2px 12px; border-bottom: 1px solid rgba(31, 116, 151, .14); }
+.sali-header { align-items: flex-start; justify-content: space-between; padding: 2px 2px 12px; border-bottom: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 22%, transparent); }
 .sali-header-left { align-items: center; gap: 12px; }
-.sali-header-icono { width: 48px; height: 48px; border-radius: 16px; background: linear-gradient(145deg, #dff9ff, #b6eaf6); display: grid; place-items: center; box-shadow: 0 7px 15px rgba(37, 120, 185, .18); }
+.sali-header-icono { width: 48px; height: 48px; border-radius: 16px; background: linear-gradient(145deg, color-mix(in srgb, var(--sali-acento, #4f9db5) 18%, #ffffff), color-mix(in srgb, var(--sali-acento, #4f9db5) 12%, #dceaf5)); display: grid; place-items: center; box-shadow: 0 7px 15px color-mix(in srgb, var(--sali-acento, #4f9db5) 20%, transparent); }
 .sali-titulo, .sali-subtitulo { margin: 0; }
 .sali-titulo { font-weight: 900; color: #123a66; font-size: 1.15rem; letter-spacing: -.02em; }
 .sali-subtitulo { font-size: .88rem; color: #6d829c; }
 .sali-acciones-header { display: flex; align-items: center; gap: 2px; }
 .sali-cerrar, .sali-accion-header { border: none; background: none; color: #9fb4c9; font-size: 22px; cursor: pointer; }
+.sali-cerrar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: rgba(220, 38, 38, .1); color: #dc2626; transition: background .18s ease, color .18s ease; }
+.sali-cerrar:hover { background: rgba(220, 38, 38, .18); color: #b91c1c; }
 .sali-accion-header { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: #2563eb; }
 .sali-accion-header:hover { background: #eff6ff; }
 .sali-accion-header.activa { background: #dbeafe; color: #1d4ed8; }
@@ -1612,20 +1588,37 @@ onUnmounted(() => {
 .panel-placement-left::after { left: 2px; }
 .panel-placement-right::after { right: 2px; }
 .sali-aviso { padding: 9px 11px; border-radius: 11px; background: #dcf2ee; color: #16756c; border: 1px solid rgba(22, 117, 108, .16); font-size: .78rem; line-height: 1.35; }
+.sali-aviso-voz { background: #fff1f2; color: #a61b35; border-color: rgba(166, 27, 53, .2); }
+.sali-adjunto-pendiente { display: inline-flex; align-self: flex-start; align-items: center; gap: 7px; width: fit-content; max-width: min(100%, 300px); box-sizing: border-box; padding: 5px 7px; border: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 25%, #ffffff); border-radius: 11px; background: rgba(255,255,255,.92); color: #17486d; }
+.sali-adjunto-vista { flex: 0 0 38px; width: 38px; height: 38px; border-radius: 7px; object-fit: cover; background: #e8f4f8; }
+.sali-adjunto-detalle { min-width: 0; flex: 1; }
+.sali-adjunto-detalle strong { display: block; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; white-space: nowrap; }
+.sali-adjunto-quitar { display: grid; flex: 0 0 26px; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--sali-acento, #4f9db5) 10%, #ffffff); color: #557a91; font-size: 17px; cursor: pointer; }
+.sali-adjunto-quitar:hover { background: #fee2e2; color: #b91c1c; }
+.sali-adjuntos { position: relative; z-index: 3; flex: 0 0 42px; }
+.sali-selector-archivo { display: none; }
+.sali-adjuntar { display: grid; place-items: center; width: 42px; height: 46px; border: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 22%, #ffffff); border-radius: 14px; background: #fff; color: color-mix(in srgb, var(--sali-acento, #4f9db5) 78%, #123a66); font-size: 22px; box-shadow: 0 3px 10px color-mix(in srgb, var(--sali-acento, #4f9db5) 10%, transparent); }
+.sali-adjuntar:disabled { opacity: .45; }
+.sali-adjuntos-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 10; width: 210px; padding: 7px; border: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 24%, #ffffff); border-radius: 14px; background: rgba(255,255,255,.97); box-shadow: 0 10px 28px rgba(18, 58, 102, .2); }
+.sali-adjuntos-menu button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: transparent; color: #17486d; text-align: left; font: inherit; font-size: .82rem; }
+.sali-adjuntos-menu button:hover { background: color-mix(in srgb, var(--sali-acento, #4f9db5) 10%, #ffffff); }
+.sali-imagen-mensaje { display: block; max-width: 100%; max-height: 320px; margin-top: 8px; border-radius: 10px; object-fit: contain; }
+.sali-archivo-mensaje { display: inline-block; margin-top: 6px; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.16); font-size: .75rem; }
+.sali-descargar-imagen { display: inline-block; margin-top: 6px; padding: 6px 9px; border-radius: 8px; background: color-mix(in srgb, var(--sali-acento, #4f9db5) 12%, #ffffff); color: color-mix(in srgb, var(--sali-acento, #4f9db5) 78%, #123a66); font-size: .76rem; font-weight: 700; text-decoration: none; }
 .sali-mensajes { flex: 1; min-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 4px; scroll-behavior: smooth; scrollbar-width: none; -ms-overflow-style: none; }
 .sali-mensajes::-webkit-scrollbar {display: none;}
 .sali-bienvenida, .sali-mensaje { max-width: 88%; padding: 11px 13px; font-size: .9rem; line-height: 1.45; box-shadow: 0 3px 10px rgba(18, 58, 102, .07); }
-.sali-bienvenida, .sali-mensaje.assistant { align-self: flex-start; border-radius: 15px 15px 15px 4px; background: #f2fafc; border: 1px solid rgba(70, 147, 179, .18); color: #17486d; }
-.sali-bienvenida::before { content: '🫧  Burbujita está lista'; display: block; margin-bottom: 5px; color: #16756c; font-size: .73rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.sali-bienvenida, .sali-mensaje.assistant { align-self: flex-start; border-radius: 15px 15px 15px 4px; background: color-mix(in srgb, var(--sali-acento, #4f9db5) 7%, #f7fcff); border: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 20%, transparent); color: #17486d; }
+.sali-bienvenida::before { content: '🫧  Burbujita está lista'; display: block; margin-bottom: 5px; color: color-mix(in srgb, var(--sali-acento, #4f9db5) 72%, #17486d); font-size: .73rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
 .sali-mensaje { border-radius: 13px; white-space: pre-wrap; }
-.sali-mensaje.user { align-self: flex-end; border-bottom-right-radius: 4px; background: linear-gradient(135deg, #1e6091, #277da1); color: #fff; }
+.sali-mensaje.user { align-self: flex-end; border-bottom-right-radius: 4px; background: linear-gradient(135deg, color-mix(in srgb, var(--sali-acento, #4f9db5) 82%, #173c61), color-mix(in srgb, var(--sali-acento, #4f9db5) 66%, #1b7189)); color: #fff; }
 .sali-mensaje.cargando { color: #64748b; font-style: italic; }
 .sali-mensaje p { margin: 0 0 6px; }
 .sali-mensaje p:last-child { margin-bottom: 0; }
 .sali-mensaje ul, .sali-mensaje ol { margin: 4px 0 4px 18px; padding: 0; }
 .sali-mensaje strong { font-weight: 800; }
 .sali-mensaje code {
-  background: rgba(30, 96, 145, .1);
+  background: color-mix(in srgb, var(--sali-acento, #4f9db5) 12%, transparent);
   padding: 1px 5px;
   border-radius: 5px;
   font-size: .85em;
@@ -1639,15 +1632,15 @@ onUnmounted(() => {
   font-size: .84rem;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid #5a9cbc;
+  border: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 38%, #ffffff);
   box-shadow: 0 2px 8px rgba(18, 58, 102, .1);
 }
 .sali-mensaje > div { overflow-x: auto; }
 .sali-mensaje :deep(th), .sali-mensaje :deep(td) {
   padding: 7px 10px;
   text-align: left;
-  border-right: 1px solid #8abbd1;
-  border-bottom: 1px solid #8abbd1;
+  border-right: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 30%, #ffffff);
+  border-bottom: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 30%, #ffffff);
   word-break: break-word;
 }
 .sali-mensaje :deep(th:last-child), .sali-mensaje :deep(td:last-child) { border-right: 0; }
@@ -1659,15 +1652,15 @@ onUnmounted(() => {
   border-color: rgba(255, 255, 255, .35);
 }
 .sali-mensaje.assistant :deep(th) {
-  background: linear-gradient(135deg, #1e6091, #277da1);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sali-acento, #4f9db5) 82%, #173c61), color-mix(in srgb, var(--sali-acento, #4f9db5) 66%, #1b7189));
   color: #fff;
   font-weight: 700;
 }
 .sali-mensaje.assistant :deep(tbody tr:nth-child(even)) {
-  background: #e3f2f7;
+  background: color-mix(in srgb, var(--sali-acento, #4f9db5) 9%, #ffffff);
 }
 .sali-mensaje.assistant :deep(tbody tr:hover) {
-  background: #d3ecf4;
+  background: color-mix(in srgb, var(--sali-acento, #4f9db5) 15%, #ffffff);
 }
 .sali-mensaje.user :deep(table) {
   background: rgba(255,255,255,.1);
@@ -1694,12 +1687,12 @@ onUnmounted(() => {
 @keyframes sali-giro-tambor { to { transform: rotate(360deg); } }
 @keyframes sali-burbujas { 0% { transform: translateY(4px); opacity: 0; } 35% { opacity: 1; } 100% { transform: translateY(-14px); opacity: 0; } }
 .sali-form { align-items: flex-end; gap: 8px; }
-.sali-input { min-height: 48px; max-height: 100px; flex: 1; padding: 10px 12px; border: 1px solid rgba(30, 125, 161, .22); border-radius: 14px; background: #fff; color: #111827; caret-color: #111827; resize: vertical; font: inherit; box-shadow: 0 3px 10px rgba(18, 58, 102, .05); }
-.sali-input:focus { outline: none; border-color: #3aa9cf; box-shadow: 0 0 0 3px rgba(58, 169, 207, .15); }
+.sali-input { min-height: 48px; max-height: 100px; flex: 1; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--sali-acento, #4f9db5) 24%, #ffffff); border-radius: 14px; background: #fff; color: #111827; caret-color: #111827; resize: vertical; font: inherit; box-shadow: 0 3px 10px color-mix(in srgb, var(--sali-acento, #4f9db5) 10%, transparent); }
+.sali-input:focus { outline: none; border-color: color-mix(in srgb, var(--sali-acento, #4f9db5) 64%, #ffffff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sali-acento, #4f9db5) 18%, transparent); }
 .sali-input::placeholder { color: #64748b; opacity: 1; }
-.sali-enviar { width: 46px; height: 46px; border: none; border-radius: 14px; background: linear-gradient(135deg, #1f8d9c, #1e6091); color: #fff; display: grid; place-items: center; font-size: 20px; cursor: pointer; box-shadow: 0 7px 14px rgba(30, 96, 145, .22); }
+.sali-enviar { width: 46px; height: 46px; border: none; border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--sali-acento, #4f9db5) 84%, #173c61), color-mix(in srgb, var(--sali-acento, #4f9db5) 66%, #1b7189)); color: #fff; display: grid; place-items: center; font-size: 20px; cursor: pointer; box-shadow: 0 7px 14px color-mix(in srgb, var(--sali-acento, #4f9db5) 25%, transparent); }
 .sali-enviar:disabled { opacity: .45; cursor: not-allowed; }
-.sali-mic { width: 46px; height: 46px; border: none; border-radius: 14px; background: #eef6fb; color: #1e6091; display: grid; place-items: center; font-size: 20px; cursor: pointer; box-shadow: 0 3px 10px rgba(18, 58, 102, .08); transition: background .18s ease, color .18s ease; }
+.sali-mic { width: 46px; height: 46px; border: none; border-radius: 14px; background: color-mix(in srgb, var(--sali-acento, #4f9db5) 11%, #ffffff); color: color-mix(in srgb, var(--sali-acento, #4f9db5) 76%, #123a66); display: grid; place-items: center; font-size: 20px; cursor: pointer; box-shadow: 0 3px 10px color-mix(in srgb, var(--sali-acento, #4f9db5) 14%, transparent); transition: background .18s ease, color .18s ease; }
 .sali-mic:disabled { opacity: .45; cursor: not-allowed; }
 .sali-mic.activo { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; animation: sali-mic-pulso 1.2s ease-in-out infinite; }
 @keyframes sali-mic-pulso {

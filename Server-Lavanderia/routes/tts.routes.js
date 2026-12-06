@@ -19,14 +19,24 @@ router.post("/tts", async (req, res) => {
 
     res.setHeader("Content-Type", "audio/mpeg");
     const { audioStream } = tts.toStream(texto);
-    audioStream.pipe(res);
 
-    audioStream.on("error", (error) => {
+    audioStream.once("error", (error) => {
       console.error("Error generando audio:", error.message);
       if (!res.headersSent) {
-        res.status(500).json({ error: "No se pudo generar el audio." });
+        res.status(502).json({ error: "No se pudo generar el audio." });
+      } else {
+        res.destroy(error);
+      }
+      tts.close();
+    });
+    audioStream.once("end", () => tts.close());
+    res.once("close", () => {
+      if (!res.writableEnded) {
+        audioStream.destroy();
+        tts.close();
       }
     });
+    audioStream.pipe(res);
   } catch (error) {
     console.error("Error en /tts:", error.message);
     res.status(500).json({ error: "No se pudo generar el audio." });

@@ -16,7 +16,7 @@
               :src="logoActual"
               alt="Lavandería Salinas"
               class="splash-logo"
-              @error="logoFallido = true"
+              @error="usarLogoPredeterminado"
             />
           </div>
           <span class="splash-logo-destello" aria-hidden="true"></span>
@@ -93,14 +93,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { IonPage, IonContent } from '@ionic/vue'
 import { useRouter } from 'vue-router'
 import { getApiBaseUrl } from '@/composables/useApiConfig'
 import logoPredeterminado from '@/assets/logo.png'
-import logoNavidad from '@/assets/logo-navidad.png'
 import { useApariencia } from '@/composables/useApariencia'
-import { useDiciembre } from '@/composables/useDiciembre'
+import { useTematicas } from '@/composables/useTematicas'
+import { obtenerImagenTematica } from '@/data/imagenesTematicas'
 
 type Estado = 'cargando' | 'listo' | 'error'
 
@@ -109,11 +109,21 @@ const CODIGO_DESARROLLADOR = '592647'
 
 const router = useRouter()
 const { apariencia } = useApariencia()
-const esDiciembre = useDiciembre()
+const { tematicaActiva } = useTematicas()
 const logoFallido = ref(false)
-const logoActual = computed(() => esDiciembre.value
-  ? logoNavidad
+const logoTematicoFallido = ref(false)
+const imagenTematicaActiva = computed(() => obtenerImagenTematica(tematicaActiva.value))
+const logoActual = computed(() => imagenTematicaActiva.value
+  ? (logoTematicoFallido.value ? logoPredeterminado : imagenTematicaActiva.value)
   : (logoFallido.value ? logoPredeterminado : (apariencia.loginImagen || logoPredeterminado)))
+const usarLogoPredeterminado = () => {
+  if (imagenTematicaActiva.value) logoTematicoFallido.value = true
+  else logoFallido.value = true
+}
+watch(tematicaActiva, () => {
+  logoFallido.value = false
+  logoTematicoFallido.value = false
+})
 const estadoServidor = ref<Estado>('cargando')
 const estadoBaseDatos = ref<Estado>('cargando')
 const versionAplicacion = ref('')

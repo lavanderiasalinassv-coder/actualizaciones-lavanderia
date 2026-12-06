@@ -58,6 +58,10 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/views/AparienciaPage.vue')
       },
       {
+        path: 'tematicas',
+        component: () => import('@/views/TematicasPage.vue')
+      },
+      {
         path: 'api',
         component: () => import('@/views/ApiPage.vue')
       },
