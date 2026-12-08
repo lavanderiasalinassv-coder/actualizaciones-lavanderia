@@ -323,7 +323,7 @@
                 v-for="f in filtrosHistorial"
                 :key="f.value"
                 class="filtro-chip"
-                :class="{ active: filtroEstadoReportes === f.value }"
+                :class="{ active: filtroEstadoReportes === f.value, 'filtro-todas': f.value === 'todos' }"
                 @click="filtroEstadoReportes = f.value"
               >
                 {{ f.label }}
@@ -344,7 +344,7 @@
                 :key="filtro.value"
                 type="button"
                 class="filtro-chip"
-                :class="[`filtro-pago-${filtro.value}`, { active: filtroPagoHistorial === filtro.value }]"
+                :class="[`filtro-pago-${filtro.value}`, { active: filtroPagoHistorial === filtro.value, 'filtro-todas': filtro.value === 'todos' }]"
                 @click="filtroPagoHistorial = filtro.value"
               >
                 {{ filtro.label }}
@@ -1736,6 +1736,12 @@ const confirmarRestaurarOrden = async () => {
   background: #123a66;
   border-color: #123a66;
   color: #ffffff;
+}
+
+.filtro-chip.active.filtro-todas {
+  background: var(--app-shell-header-color, #123a66);
+  border-color: var(--app-shell-header-color, #123a66);
+  color: var(--app-shell-header-text-color, #ffffff);
 }
 
 .filtros-pago-historial {

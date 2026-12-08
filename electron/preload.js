@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("electronAPI", {
+  cerrarAplicacion: () => ipcRenderer.invoke("cerrar-aplicacion"),
   reiniciarElectron: () => ipcRenderer.invoke("reiniciar-electron"),
   obtenerConfiguracionBaseDatosPredeterminada: () =>
     ipcRenderer.invoke("obtener-configuracion-base-datos-predeterminada"),

@@ -751,7 +751,7 @@
                   </button>
                 </div>
 
-                <div v-if="ordenSeleccionada.cargosExtra.length" class="servicios-lista">
+                <div v-if="ordenSeleccionada.cargosExtra.length" class="servicios-lista cargos-extra-lista">
                   <article v-for="cargo in ordenSeleccionada.cargosExtra" :key="cargo.id" class="servicio-linea">
                     <div>
                       <strong>{{ textoCargoExtra(cargo.descripcion) }}</strong>
@@ -1201,13 +1201,26 @@
                 </button>
               </section>
 
-              <section v-if="esAdministrador" class="detalle-bloque movimientos">
+              <section class="detalle-bloque movimientos">
                 <div class="seccion-titulo">
                   <strong>📜 Movimientos</strong>
                 </div>
+                <div class="movimientos-filtros" role="group" aria-label="Filtrar movimientos">
+                  <button
+                    v-for="filtro in filtrosMovimiento"
+                    :key="filtro.valor"
+                    type="button"
+                    class="movimientos-filtro"
+                    :class="{ activo: filtroMovimientoActivo === filtro.valor }"
+                    :aria-pressed="filtroMovimientoActivo === filtro.valor"
+                    @click="filtroMovimientoActivo = filtro.valor"
+                  >
+                    {{ filtro.etiqueta }}
+                  </button>
+                </div>
                 <div class="movimientos-lista">
                   <article
-                    v-for="mov in movimientosOrdenSeleccionada"
+                    v-for="mov in movimientosFiltrados"
                     :key="mov.id"
                     class="movimiento"
                     :class="mov.esIntervencion ? 'movimiento-rojo movimiento-intervencion' : claseMovimiento(mov.texto)"
@@ -1221,6 +1234,9 @@
                       <span v-else>🕒 Fecha: {{ formatearFechaHoraModal(mov.fecha) }}</span>
                     </div>
                   </article>
+                  <p v-if="movimientosFiltrados.length === 0" class="hint-texto-vacio">
+                    No hay movimientos para este filtro.
+                  </p>
                 </div>
               </section>
               </fieldset>
@@ -1305,6 +1321,7 @@
 
       <ion-modal
         :is-open="mostrarConfirmacionPagoEntrega"
+        :animated="false"
         class="modal-confirmacion"
         :backdrop-dismiss="false"
         @didDismiss="alCerrarConfirmacionPagoEntrega"
@@ -1330,20 +1347,40 @@
         </div>
       </ion-modal>
 
-      <ion-modal :is-open="mostrarConfirmacionEstado" class="modal-confirmacion" @didDismiss="cancelarCambioEstado">
+      <ion-modal :is-open="mostrarConfirmacionEstado" :animated="false" class="modal-confirmacion" @didDismiss="cancelarCambioEstado">
         <div class="modal-confirmacion-contenido force-light">
           <div class="modal-confirmacion-header">
             <div class="modal-confirmacion-icon">!</div>
             <div>
-              <p class="modal-confirmacion-titulo">Confirmar cambio de estado</p>
-              <p class="modal-confirmacion-subtitulo">
-                {{
-                  ordenCambioPendiente
-                    ? `Orden ${ordenCambioPendiente.numero} pasará de ${textoEstado(ordenCambioPendiente.estado)} a ${estadoObjetivoTexto}`
-                    : 'Revisa el cambio antes de aplicarlo.'
-                }}
+            <p class="modal-confirmacion-titulo">
+              {{ confirmarTareasPendientesOrden ? 'Tareas pendientes en esta orden' : (verificandoTareasPendientesOrden ? 'Revisando tareas pendientes' : 'Confirmar cambio de estado') }}
+            </p>
+              <p v-if="!confirmarTareasPendientesOrden" class="modal-confirmacion-subtitulo">
+              {{ mensajeConfirmacionEstado }}
               </p>
             </div>
+          </div>
+
+          <div v-if="confirmarTareasPendientesOrden" class="tareas-pendientes-confirmacion">
+            <div
+              v-for="tarea in tareasPendientesOrden"
+              :key="tarea.id"
+              class="tarea-pendiente-confirmacion"
+            >
+              <strong>{{ tarea.titulo }}</strong>
+              <span>Asignada a {{ tarea.asignadaA }}</span>
+            </div>
+            <label class="modal-label" for="motivo-confirmacion-tareas">
+              Motivo para confirmar estas tareas (obligatorio)
+            </label>
+            <textarea
+              id="motivo-confirmacion-tareas"
+              v-model="motivoConfirmacionTareas"
+              class="nota-input"
+              maxlength="500"
+              rows="3"
+              placeholder="Escribe la razón por la cual estás completando estas tareas por la persona asignada."
+            />
           </div>
 
           <template v-if="estadoObjetivoCambio === 'entregado'">
@@ -1379,10 +1416,10 @@
             <button class="btn-outline" @click="cancelarCambioEstado">Cancelar</button>
             <button
               class="btn-principal"
-              :disabled="peticionOrdenEnCurso || (turnoCerrado && estadoObjetivoCambio !== 'entregado') || (esAdministrador && registrarEntregaAntigua && !turnoIdEntregaAntigua)"
+              :disabled="peticionOrdenEnCurso || verificandoTareasPendientesOrden || (confirmarTareasPendientesOrden && !motivoConfirmacionTareas.trim()) || (turnoCerrado && estadoObjetivoCambio !== 'entregado') || (esAdministrador && registrarEntregaAntigua && !turnoIdEntregaAntigua)"
               @click="confirmarCambioEstado"
             >
-              {{ peticionOrdenEnCurso ? 'Guardando...' : 'Confirmar' }}
+              {{ verificandoTareasPendientesOrden ? 'Revisando...' : peticionOrdenEnCurso ? (confirmarTareasPendientesOrden ? 'Completando...' : 'Guardando...') : confirmarTareasPendientesOrden ? 'Confirmar completadas' : 'Confirmar' }}
             </button>
           </div>
         </div>
@@ -1390,6 +1427,7 @@
 
       <ion-modal
         :is-open="mostrarConfirmacionImpresionEntrega"
+        :animated="false"
         class="modal-confirmacion"
         @didDismiss="cerrarConfirmacionImpresionEntrega"
       >
@@ -1727,6 +1765,135 @@
       </div>
     </ion-modal>
 
+    <ion-modal
+      :is-open="mostrarModalAsignarTareas"
+      class="modal-confirmacion modal-asignar-tareas"
+      :backdrop-dismiss="false"
+    >
+      <div class="modal-confirmacion-contenido force-light">
+        <div class="modal-confirmacion-header asignacion-tareas-header">
+          <div class="modal-confirmacion-icon">✓</div>
+          <div>
+            <p class="modal-confirmacion-titulo">Asignar tareas a la orden</p>
+            <p class="modal-confirmacion-subtitulo">
+              Orden {{ ordenRecepcionPendiente?.numero ?? '' }}.
+            </p>
+            <p v-if="tareasAsignadasGuardadasEnModal" class="asignacion-tareas-guardadas" role="status">
+              {{ tareasAsignadasGuardadasEnModal }} {{ tareasAsignadasGuardadasEnModal === 1 ? 'tarea asignada' : 'tareas asignadas' }}. La orden seguirá pendiente hasta continuar.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="asignacion-tareas-cerrar"
+            aria-label="Cancelar asignación"
+            :disabled="guardandoTareasAsignacion"
+            @click="cancelarAsignacionTareas"
+          >
+            <ion-icon :icon="closeOutline" aria-hidden="true" />
+          </button>
+        </div>
+
+        <template v-if="puedeAsignarTareasOrden">
+          <div v-if="cargandoUsuariosTareas" class="asignacion-tareas-estado">
+            <ion-spinner name="crescent" /> Cargando usuarios...
+          </div>
+          <p v-else-if="errorUsuariosTareas" class="asignacion-tareas-error" role="alert">
+            {{ errorUsuariosTareas }}
+          </p>
+          <p v-else-if="usuariosTareasDisponibles.length === 0" class="asignacion-tareas-error" role="alert">
+            No hay usuarios activos disponibles para asignar.
+          </p>
+
+          <div v-else class="asignacion-tareas-contenido">
+            <div class="asignacion-tareas-lista">
+              <div v-for="(tarea, index) in borradoresTareasOrden" :key="tarea.id" class="asignacion-tarea-fila">
+                <div class="asignacion-tarea-titulo">
+                  <strong>Tarea {{ index + 1 }}</strong>
+                  <button
+                    v-if="borradoresTareasOrden.length > 1"
+                    type="button"
+                    class="asignacion-tarea-quitar"
+                    :aria-label="`Quitar tarea ${index + 1}`"
+                    @click="quitarBorradorTareaOrden(index)"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div class="asignacion-tarea-campos">
+                  <label class="modal-label" :for="`tipo-tarea-orden-${tarea.id}`">Tarea</label>
+                  <select :id="`tipo-tarea-orden-${tarea.id}`" v-model="tarea.tipo" class="modal-input-select">
+                    <option value="" disabled>Selecciona una tarea</option>
+                    <option v-for="opcion in opcionesTareasOrden" :key="opcion.valor" :value="opcion.valor">
+                      {{ opcion.etiqueta }}
+                    </option>
+                  </select>
+                  <input
+                    v-if="tarea.tipo === 'otra'"
+                    v-model="tarea.otra"
+                    class="modal-input-texto"
+                    type="text"
+                    maxlength="120"
+                    placeholder="Escribe la tarea que se asignará"
+                  />
+                  <label class="modal-label" :for="`usuario-tarea-orden-${tarea.id}`">Asignar a</label>
+                  <select :id="`usuario-tarea-orden-${tarea.id}`" v-model="tarea.asignadaAId" class="modal-input-select">
+                    <option value="" disabled>Selecciona un usuario</option>
+                    <option v-for="usuario in usuariosTareasDisponibles" :key="usuario.id" :value="usuario.id">
+                      {{ usuario.nombre }} · {{ usuario.rol }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="asignacion-tarea-agregar"
+              :disabled="guardandoTareasAsignacion"
+              @click="agregarBorradorTareaOrden"
+            >
+              <span aria-hidden="true">+</span>
+              Agregar tarea para otra persona
+            </button>
+          </div>
+          <p v-if="errorAsignacionTareas" class="asignacion-tareas-error" role="alert">
+            {{ errorAsignacionTareas }}
+          </p>
+        </template>
+        <p v-else class="asignacion-tareas-aviso">
+          Solo cajeros y administradores pueden asignar tareas. Puedes continuar sin asignar.
+        </p>
+
+        <div class="modal-confirmacion-botones asignacion-tareas-acciones">
+          <button
+            class="btn-outline"
+            type="button"
+            :disabled="guardandoTareasAsignacion || tareasAsignadasGuardadasEnModal > 0"
+            @click="continuarSinAsignarTareas"
+          >
+            No asignar y continuar
+          </button>
+          <button
+            v-if="puedeAsignarTareasOrden"
+            class="btn-outline"
+            type="button"
+            :disabled="guardandoTareasAsignacion || cargandoUsuariosTareas || usuariosTareasDisponibles.length === 0 || Boolean(errorUsuariosTareas)"
+            @click="guardarAsignacionTareas"
+          >
+            Asignar tarea
+          </button>
+          <button
+            v-if="puedeAsignarTareasOrden"
+            class="btn-principal"
+            type="button"
+            :disabled="guardandoTareasAsignacion || cargandoUsuariosTareas || usuariosTareasDisponibles.length === 0 || Boolean(errorUsuariosTareas)"
+            @click="continuarConTareasAsignadas"
+          >
+            Asignar y continuar
+          </button>
+        </div>
+      </div>
+    </ion-modal>
+
     <ion-modal :is-open="mostrarModalRecepcion" class="modal-confirmacion" @didDismiss="cerrarModalRecepcion">
       <div class="modal-confirmacion-contenido force-light">
         <div class="modal-confirmacion-header">
@@ -1750,12 +1917,13 @@
             <input
               v-model.number="cantidadRecibidaModal"
               type="number"
-              min="1"
+              min="0"
+              step="1"
               placeholder="0"
             />
           </div>
 
-          <label class="modal-label">Nota interna</label>
+          <label class="modal-label">Nota de recepción</label>
           <textarea
             v-model="notaRecepcionModal"
             class="nota-input"
@@ -1882,10 +2050,12 @@ import {
 import { combinarFechaHoraCentroamerica, fechaHoyCentroamerica, fechaISOaCentroamerica, formatearFechaCentroamerica, formatearFechaCentroamericaMesCorto } from '@/composables/useFechas'
 import { useCatalogo } from '@/composables/Usecatalogo'
 import { useClientes } from '@/composables/useClientes'
+import { getEquipo, type UsuarioEquipo } from '@/composables/useEquipo'
 import { useHistorialCierres } from '@/composables/useHistorialCierres'
 import { buscarTarjetaLealtadPorTelefono, registrarVisitaLealtad, type TarjetaLealtad } from '@/composables/useLealtad'
 import { useTurno } from '@/composables/useTurno'
 import { useSesion } from '@/composables/useSesion'
+import { useTareas } from '@/composables/useTareas'
 import { enviarCorreoNotificacion } from '@/composables/useCorreo'
 import { enviarFacturaOrdenPorCorreo, generarHtmlFacturaOrden, resumirCargosExtraMora } from '@/composables/Usepedido'
 import { disenoTicketEntregado, imprimirTicketOrden as imprimirTicketOrdenCompartido, imprimirTicketPrendas as imprimirTicketPrendasCompartido } from '@/utils/documentosOrden'
@@ -1972,6 +2142,11 @@ const { servicios, cargarCatalogo } = useCatalogo()
 const { clientesConEstado } = useClientes()
 const { turno } = useTurno()
 const { esAdministrador, esOperador, usuarioActual } = useSesion()
+const { cargarTareas } = useTareas()
+const puedeAsignarTareasOrden = computed(() => {
+  const rolActual = usuarioActual.value?.rol.trim().toLowerCase()
+  return esAdministrador.value || rolActual === 'cajero'
+})
 const puedeVerMontos = computed(() => true)
 const { historialCierres, cargarHistorial } = useHistorialCierres()
 const mostrarRestaurarCerrada = computed(() =>
@@ -1987,6 +2162,8 @@ const {
   obtenerOrdenPorId,
   refrescarOrden,
   actualizarOrden,
+  asignarTareasAOrden,
+  consultarTareasPendientesOrden,
   cambiarEstado,
   marcarPago,
   registrarAnticipo,
@@ -2226,7 +2403,7 @@ const estadoColores: Record<OrdenEstado, { dot: string; bg: string; text: string
 }
 
 const filtrosEstado = [
-  { label: 'Todas', value: 'todos' as const, color: '#123a66', textOn: '#ffffff' },
+  { label: 'Todas', value: 'todos' as const, color: 'var(--app-shell-header-color, #123a66)', textOn: 'var(--app-shell-header-text-color, #ffffff)' },
   { label: 'Intervención', value: 'intervencion' as const, color: '#d97706', textOn: '#ffffff' },
   { label: 'Pendiente', value: 'pendiente' as const, color: estadoColores.pendiente.dot, textOn: '#ffffff' },
   { label: 'En proceso', value: 'en_proceso' as const, color: estadoColores.en_proceso.dot, textOn: '#ffffff' },
@@ -2357,19 +2534,51 @@ const swipeTarjetaConsumidoId = ref('')
 let limpiarSwipeTarjetaTimeout: number | undefined
 const mostrarConfirmacionPagoEntrega = ref(false)
 const avanzandoConfirmacionPagoEntrega = ref(false)
+const restaurarConfirmacionPagoEntrega = ref(false)
 const mostrarConfirmacionEstado = ref(false)
+const verificandoTareasPendientesOrden = ref(false)
+const confirmarTareasPendientesOrden = ref(false)
+const tareasPendientesOrden = ref<Array<{ id: string; titulo: string; asignadaA: string }>>([])
+const motivoConfirmacionTareas = ref('')
+let solicitudTareasPendientesOrden = 0
 const mostrarModalLealtad = ref(false)
 const ordenLealtadPendiente = ref<Orden | null>(null)
 const tokenTarjetaLealtadPendiente = ref('')
 const procesandoVisitaLealtad = ref(false)
 const errorVisitaLealtad = ref('')
 const resultadoVisitaLealtad = ref<{ nombre: string; sellos: number; meta: number; premioDisponible: boolean } | null>(null)
+let consultaTarjetaEntrega: {
+  ordenId: string
+  resultado: Promise<{ tarjeta: TarjetaLealtad | null; error?: unknown }>
+} | null = null
 const ordenCambioPendienteId = ref('')
 const estadoObjetivoCambio = ref<OrdenEstado | ''>('')
 const mostrarModalRecepcion = ref(false)
+const mostrarModalAsignarTareas = ref(false)
 const ordenRecepcionPendienteId = ref('')
-const cantidadRecibidaModal = ref(0)
+const cantidadRecibidaModal = ref<number | ''>(0)
 const notaRecepcionModal = ref('')
+const opcionesTareasOrden = [
+  { valor: 'clasificar', etiqueta: 'Clasificar prendas' },
+  { valor: 'revisar_bolsillos', etiqueta: 'Revisar bolsillos' },
+  { valor: 'tratar_manchas', etiqueta: 'Tratar manchas' },
+  { valor: 'lavar', etiqueta: 'Lavar prendas' },
+  { valor: 'secar', etiqueta: 'Secar prendas' },
+  { valor: 'planchar', etiqueta: 'Planchar prendas' },
+  { valor: 'doblar', etiqueta: 'Doblar prendas' },
+  { valor: 'preparar_entrega', etiqueta: 'Preparar para entrega' },
+  { valor: 'otra', etiqueta: 'Otra...' }
+]
+type BorradorTareaOrden = { id: number; tipo: string; otra: string; asignadaAId: string }
+type TareaOrdenParaGuardar = { titulo: string; asignadaAId: string }
+const usuariosTareasDisponibles = ref<UsuarioEquipo[]>([])
+const cargandoUsuariosTareas = ref(false)
+const errorUsuariosTareas = ref('')
+const errorAsignacionTareas = ref('')
+const borradoresTareasOrden = ref<BorradorTareaOrden[]>([])
+const tareasAsignadasGuardadasEnModal = ref(0)
+const guardandoTareasAsignacion = ref(false)
+const noAsignarTareasOrden = ref(false)
 const mostrarModalCargoExtra = ref(false)
 const descripcionCargoExtra = ref('')
 const montoCargoExtra = ref(0)
@@ -2925,6 +3134,8 @@ const mostrarToastAnticipo = async (mensaje: string) => {
 const esMovimientoEliminarMora = (texto: string) =>
   texto.toLocaleLowerCase().includes('mora eliminada')
 
+const esMovimientoNota = (texto: string) => texto.includes('📝')
+
 const textoMovimientoVisible = (texto: string) =>
   (texto.toLocaleLowerCase().includes('mora') && !esMovimientoEliminarMora(texto) && !texto.includes('⚠️') ? `⚠️ ${texto}` : texto)
     .replace(/(Caja\s+#\d+)\s*\([^)]*\)/gi, '$1')
@@ -2955,8 +3166,10 @@ const estadoDelMovimiento = (texto: string): OrdenEstado | null => {
 const estiloColorMovimiento = (texto: string): Record<string, string> => {
   const estado = estadoDelMovimiento(texto)
   const textoLimpio = texto.toLocaleLowerCase()
-  const colores = estado
-    ? estadoColores[estado]
+  const colores = esMovimientoNota(texto)
+    ? { dot: '#16a34a', textStrong: '#15803d', bg: 'rgba(22, 163, 74, 0.12)' }
+    : estado
+      ? estadoColores[estado]
     : esMovimientoEliminarMora(texto)
       ? { dot: '#dc2626', textStrong: '#b91c1c', bg: 'rgba(220, 38, 38, 0.10)' }
       : textoLimpio.includes('mora')
@@ -2978,6 +3191,7 @@ const estiloColorMovimiento = (texto: string): Record<string, string> => {
 
 const claseMovimiento = (texto: string) => {
   const textoLimpio = texto.toLowerCase()
+  if (esMovimientoNota(texto)) return 'movimiento-verde'
   if (esMovimientoEliminarMora(texto)) return 'movimiento-rojo'
   if (textoLimpio.includes('mora')) return 'movimiento-mora'
   if (textoLimpio.includes('se elimin')) return 'movimiento-rojo'
@@ -2993,6 +3207,7 @@ const claseMovimientoBullet = (texto: string) => {
 
 const claseTextoMovimiento = (texto: string) => {
   const textoLimpio = texto.toLowerCase()
+  if (esMovimientoNota(texto)) return 'movimiento-texto-verde'
   if (esMovimientoEliminarMora(texto)) return 'movimiento-texto-rojo'
   if (textoLimpio.includes('mora')) return 'movimiento-texto-mora'
   if (textoLimpio.includes('se elimin')) return 'movimiento-texto-rojo'
@@ -3511,6 +3726,52 @@ const movimientosOrdenSeleccionada = computed(() => {
   })
 })
 
+type FiltroMovimiento = 'todos' | 'pagos' | 'cargos' | 'estados' | 'notas' | 'tareas'
+
+const filtrosMovimiento: { valor: FiltroMovimiento; etiqueta: string }[] = [
+  { valor: 'todos', etiqueta: 'Todos' },
+  { valor: 'pagos', etiqueta: 'Pagos' },
+  { valor: 'cargos', etiqueta: 'Cargos' },
+  { valor: 'estados', etiqueta: 'Estados' },
+  { valor: 'notas', etiqueta: 'Notas' },
+  { valor: 'tareas', etiqueta: 'Tareas' }
+]
+
+const filtroMovimientoActivo = ref<FiltroMovimiento>('todos')
+
+const movimientoCoincideFiltro = (
+  texto: string,
+  filtro: Exclude<FiltroMovimiento, 'todos'>
+): boolean => {
+  const normalizado = texto.toLocaleLowerCase()
+  if (filtro === 'notas') return texto.includes('📝') || normalizado.includes('nota')
+  if (filtro === 'tareas') return normalizado.includes('tarea')
+  if (filtro === 'pagos') {
+    return ['pago', 'pagad', 'anticipo', 'cobro'].some((termino) => normalizado.includes(termino))
+  }
+  if (filtro === 'cargos') return normalizado.includes('cargo') || normalizado.includes('mora')
+  return Boolean(
+    estadoDelMovimiento(texto) ||
+    normalizado.includes('recepción confirmada') ||
+    normalizado.includes('recepcion confirmada') ||
+    normalizado.includes('marcada como lista') ||
+    normalizado.includes('entrega antigua') ||
+    normalizado.includes('entrega trasladada') ||
+    normalizado.includes('requiere intervención') ||
+    normalizado.includes('requiere intervencion') ||
+    normalizado.includes('cancelada') ||
+    normalizado.includes('restaurada')
+  )
+}
+
+const movimientosFiltrados = computed(() => {
+  const filtro = filtroMovimientoActivo.value
+  if (filtro === 'todos') return movimientosOrdenSeleccionada.value
+  return movimientosOrdenSeleccionada.value.filter(
+    (movimiento) => movimientoCoincideFiltro(movimiento.texto, filtro)
+  )
+})
+
 const clienteFrecuenteOrdenSeleccionada = computed(() => {
   const orden = ordenSeleccionada.value
   if (!orden) return null
@@ -3668,6 +3929,15 @@ const ordenRecepcionPendiente = computed(() =>
 const estadoObjetivoTexto = computed(() =>
   estadoObjetivoCambio.value ? textoEstado(estadoObjetivoCambio.value) : ''
 )
+
+const mensajeConfirmacionEstado = computed(() => {
+  if (verificandoTareasPendientesOrden.value) {
+    return 'Revisando si esta orden tiene tareas pendientes de completar.'
+  }
+  return ordenCambioPendiente.value
+    ? `Orden ${ordenCambioPendiente.value.numero} pasará de ${textoEstado(ordenCambioPendiente.value.estado)} a ${estadoObjetivoTexto.value}`
+    : 'Revisa el cambio antes de aplicarlo.'
+})
 
 const reiniciarArrastre = () => {
   arrastrandoOrdenId.value = ''
@@ -3946,13 +4216,12 @@ watch(
   { immediate: true }
 )
 
-watch(
-  ordenSeleccionada,
-  (orden) => {
-    notaBorrador.value = orden?.notaInterna ?? ''
-  },
-  { immediate: true }
-)
+watch(ordenSeleccionadaId, () => {
+  notaBorrador.value = ''
+  notaGuardada.value = false
+  errorNota.value = ''
+  filtroMovimientoActivo.value = 'todos'
+}, { immediate: true })
 
 watch(notaBorrador, () => {
   if (!guardandoNota.value) {
@@ -4514,6 +4783,152 @@ const soltarEnColumna = async (estadoDestino: OrdenEstado) => {
   reiniciarArrastre()
 }
 
+let siguienteIdBorradorTareaOrden = 0
+let solicitudUsuariosTareasActual = 0
+
+const crearBorradorTareaOrden = (): BorradorTareaOrden => ({
+  id: ++siguienteIdBorradorTareaOrden,
+  tipo: '',
+  otra: '',
+  asignadaAId: ''
+})
+
+const cargarUsuariosParaAsignarTareas = async () => {
+  const solicitud = ++solicitudUsuariosTareasActual
+  cargandoUsuariosTareas.value = true
+  errorUsuariosTareas.value = ''
+  try {
+    const usuarios = await getEquipo()
+    if (solicitud !== solicitudUsuariosTareasActual) return
+    usuariosTareasDisponibles.value = usuarios
+      .filter((usuario) => {
+        const rolUsuario = usuario.rol.trim().toLowerCase()
+        return usuario.activo !== false && !['administrador', 'admin', 'developer', 'desarrollador'].includes(rolUsuario)
+      })
+      .sort((a, b) => a.nombre.localeCompare(b.nombre))
+  } catch (error) {
+    if (solicitud === solicitudUsuariosTareasActual) {
+      errorUsuariosTareas.value = error instanceof Error
+        ? error.message
+        : 'No se pudieron cargar los usuarios del equipo.'
+    }
+  } finally {
+    if (solicitud === solicitudUsuariosTareasActual) cargandoUsuariosTareas.value = false
+  }
+}
+
+const agregarBorradorTareaOrden = () => {
+  borradoresTareasOrden.value.push(crearBorradorTareaOrden())
+  errorAsignacionTareas.value = ''
+}
+
+const quitarBorradorTareaOrden = (indice: number) => {
+  borradoresTareasOrden.value.splice(indice, 1)
+  errorAsignacionTareas.value = ''
+}
+
+const continuarAConfirmarRecepcion = () => {
+  mostrarModalAsignarTareas.value = false
+  mostrarModalRecepcion.value = true
+}
+
+const continuarSinAsignarTareas = () => {
+  if (tareasAsignadasGuardadasEnModal.value > 0 || guardandoTareasAsignacion.value) return
+  noAsignarTareasOrden.value = true
+  borradoresTareasOrden.value = []
+  errorAsignacionTareas.value = ''
+  continuarAConfirmarRecepcion()
+}
+
+const validarBorradoresTareasOrden = (): TareaOrdenParaGuardar[] | null => {
+  const tareasValidas: TareaOrdenParaGuardar[] = []
+  for (const [indice, tarea] of borradoresTareasOrden.value.entries()) {
+    const estaVacia = !tarea.tipo && !tarea.otra.trim() && !tarea.asignadaAId
+    if (estaVacia && tareasAsignadasGuardadasEnModal.value > 0) continue
+    const opcion = opcionesTareasOrden.find((item) => item.valor === tarea.tipo)
+    const titulo = tarea.tipo === 'otra'
+      ? tarea.otra.trim()
+      : opcion?.valor !== 'otra'
+        ? opcion?.etiqueta ?? ''
+        : ''
+    if (!titulo) {
+      errorAsignacionTareas.value = `Selecciona una tarea o escribe el detalle de la tarea ${indice + 1}.`
+      return null
+    }
+    if (!usuariosTareasDisponibles.value.some((usuario) => usuario.id === tarea.asignadaAId)) {
+      errorAsignacionTareas.value = `Selecciona un usuario activo para la tarea ${indice + 1}.`
+      return null
+    }
+    tareasValidas.push({ titulo, asignadaAId: tarea.asignadaAId })
+  }
+
+  errorAsignacionTareas.value = ''
+  return tareasValidas
+}
+
+const persistirTareasAsignadas = async (
+  tareas: TareaOrdenParaGuardar[],
+  dejarBorradorVacio: boolean
+) => {
+  const ordenId = ordenRecepcionPendienteId.value
+  if (!ordenId || tareas.length === 0 || guardandoTareasAsignacion.value) return false
+  guardandoTareasAsignacion.value = true
+  errorAsignacionTareas.value = ''
+  try {
+    await asignarTareasAOrden(ordenId, tareas)
+    tareasAsignadasGuardadasEnModal.value += tareas.length
+    noAsignarTareasOrden.value = false
+    borradoresTareasOrden.value = dejarBorradorVacio ? [crearBorradorTareaOrden()] : []
+    void cargarTareas().catch(async (error) => {
+      console.error('Las tareas de la orden se guardaron, pero no se pudo actualizar la lista:', error)
+      const toast = await toastController.create({
+        message: 'Las tareas se asignaron, pero no se pudo actualizar la lista. Recárgala para verlas.',
+        duration: 3500,
+        color: 'warning'
+      })
+      await toast.present()
+    })
+    return true
+  } catch (error) {
+    errorAsignacionTareas.value = error instanceof Error
+      ? error.message
+      : 'No se pudieron asignar las tareas.'
+    return false
+  } finally {
+    guardandoTareasAsignacion.value = false
+  }
+}
+
+const guardarAsignacionTareas = async () => {
+  const tareas = validarBorradoresTareasOrden()
+  if (!tareas) return
+  if (tareas.length === 0) {
+    errorAsignacionTareas.value = 'Completa una tarea antes de asignarla.'
+    return
+  }
+  await persistirTareasAsignadas(tareas, true)
+}
+
+const continuarConTareasAsignadas = async () => {
+  if (guardandoTareasAsignacion.value) return
+  const tareas = validarBorradoresTareasOrden()
+  if (!tareas) return
+  if (tareas.length > 0 && !(await persistirTareasAsignadas(tareas, false))) return
+  if (tareasAsignadasGuardadasEnModal.value === 0) {
+    errorAsignacionTareas.value = 'Asigna al menos una tarea o elige «No asignar y continuar».'
+    return
+  }
+
+  noAsignarTareasOrden.value = false
+  errorAsignacionTareas.value = ''
+  continuarAConfirmarRecepcion()
+}
+
+const cancelarAsignacionTareas = () => {
+  solicitudUsuariosTareasActual += 1
+  cerrarModalRecepcion()
+}
+
 const solicitarCambioEstado = (
   idOrden: string,
   estadoDestino: OrdenEstado,
@@ -4534,6 +4949,11 @@ const solicitarCambioEstado = (
 
   ordenCambioPendienteId.value = idOrden
   estadoObjetivoCambio.value = estadoDestino
+  solicitudTareasPendientesOrden += 1
+  verificandoTareasPendientesOrden.value = false
+  confirmarTareasPendientesOrden.value = false
+  tareasPendientesOrden.value = []
+  motivoConfirmacionTareas.value = ''
   enviarNotificacionCambioEstado.value = !reasignarEntregaExistente
   if (estadoDestino !== 'entregado') {
     registrarEntregaAntigua.value = false
@@ -4542,7 +4962,10 @@ const solicitarCambioEstado = (
   if (estadoDestino === 'entregado') {
     registrarEntregaAntigua.value = reasignarEntregaExistente && !turno.abierto
     turnoIdEntregaAntigua.value = registrarEntregaAntigua.value ? '' : turno.id || ''
-    if (esAdministrador.value) void cargarHistorial()
+    if (registrarEntregaAntigua.value) {
+      void cargarHistorial().catch((error) => console.error('No se pudo cargar el historial de cajas:', error))
+    }
+    if (!reasignarEntregaExistente) void consultarTarjetaParaEntrega(orden)
   }
 
   if (
@@ -4552,7 +4975,18 @@ const solicitarCambioEstado = (
     ordenRecepcionPendienteId.value = idOrden
     cantidadRecibidaModal.value = Number(orden.cantidadPrendas || 0)
     notaRecepcionModal.value = ''
-    mostrarModalRecepcion.value = true
+    noAsignarTareasOrden.value = false
+    tareasAsignadasGuardadasEnModal.value = 0
+    guardandoTareasAsignacion.value = false
+    errorAsignacionTareas.value = ''
+    if (!puedeAsignarTareasOrden.value) {
+      continuarAConfirmarRecepcion()
+      return
+    }
+
+    mostrarModalAsignarTareas.value = true
+    borradoresTareasOrden.value = [crearBorradorTareaOrden()]
+    void cargarUsuariosParaAsignarTareas()
     return
   }
 
@@ -4570,6 +5004,29 @@ const solicitarCambioEstado = (
     saldoPendienteEntrega.value > 0
   ) {
     mostrarConfirmacionPagoEntrega.value = true
+    return
+  }
+
+  if (estadoDestino === 'listo' && orden.estado === 'en_proceso') {
+    const solicitud = ++solicitudTareasPendientesOrden
+    verificandoTareasPendientesOrden.value = true
+    mostrarConfirmacionEstado.value = true
+    void consultarTareasPendientesOrden(idOrden)
+      .then((tareas) => {
+        if (solicitud !== solicitudTareasPendientesOrden) return
+        tareasPendientesOrden.value = tareas
+        confirmarTareasPendientesOrden.value = tareas.length > 0
+      })
+      .catch((error) => {
+        if (solicitud !== solicitudTareasPendientesOrden) return
+        window.alert(error instanceof Error ? error.message : 'No se pudieron revisar las tareas pendientes.')
+        cancelarCambioEstado()
+      })
+      .finally(() => {
+        if (solicitud === solicitudTareasPendientesOrden) {
+          verificandoTareasPendientesOrden.value = false
+        }
+      })
     return
   }
 
@@ -4595,6 +5052,8 @@ const aceptarConfirmacionPagoEntrega = async () => {
   const orden = ordenCambioPendiente.value
   if (!orden || peticionOrdenEnCurso.value) return
   peticionOrdenEnCurso.value = true
+  avanzandoConfirmacionPagoEntrega.value = true
+  mostrarConfirmacionPagoEntrega.value = false
   try {
     const movimiento = await registrarMovimiento(
       orden.id,
@@ -4607,35 +5066,74 @@ const aceptarConfirmacionPagoEntrega = async () => {
         ? error.message
         : 'No se pudo registrar el movimiento de pago pendiente.'
     )
-    return
+    restaurarConfirmacionPagoEntrega.value = true
+    mostrarConfirmacionEstado.value = false
   } finally {
     peticionOrdenEnCurso.value = false
   }
-  avanzandoConfirmacionPagoEntrega.value = true
-  mostrarConfirmacionPagoEntrega.value = false
 }
 
 const cancelarCambioEstado = () => {
   mostrarConfirmacionEstado.value = false
+  solicitudTareasPendientesOrden += 1
+  verificandoTareasPendientesOrden.value = false
+  confirmarTareasPendientesOrden.value = false
+  tareasPendientesOrden.value = []
+  motivoConfirmacionTareas.value = ''
+  if (restaurarConfirmacionPagoEntrega.value) {
+    restaurarConfirmacionPagoEntrega.value = false
+    mostrarConfirmacionPagoEntrega.value = true
+    return
+  }
   ordenCambioPendienteId.value = ''
   estadoObjetivoCambio.value = ''
   registrarEntregaAntigua.value = false
   turnoIdEntregaAntigua.value = ''
+  consultaTarjetaEntrega = null
 }
 
 const alCambiarEntregaAntigua = () => {
   turnoIdEntregaAntigua.value = registrarEntregaAntigua.value
     ? ''
     : turno.id || ''
+  if (registrarEntregaAntigua.value) {
+    void cargarHistorial().catch((error) => console.error('No se pudo cargar el historial de cajas:', error))
+  }
+}
+
+const consultarTarjetaParaEntrega = (orden: Orden) => {
+  if (consultaTarjetaEntrega?.ordenId === orden.id) return consultaTarjetaEntrega.resultado
+
+  const telefono = `${orden.codigoPais || '+503'}${orden.telefono || ''}`
+  const digitosTelefono = telefono.replace(/\D/g, '')
+  if (digitosTelefono.length < 7 || digitosTelefono.length > 20) {
+    consultaTarjetaEntrega = {
+      ordenId: orden.id,
+      resultado: Promise.resolve({ tarjeta: null })
+    }
+    return consultaTarjetaEntrega.resultado
+  }
+
+  const resultado: Promise<{ tarjeta: TarjetaLealtad | null; error?: unknown }> = buscarTarjetaLealtadPorTelefono(telefono)
+    .then((tarjeta) => ({ tarjeta }))
+    .catch((error: unknown) => ({ tarjeta: null, error }))
+  consultaTarjetaEntrega = { ordenId: orden.id, resultado }
+  return resultado
 }
 
 const cerrarModalRecepcion = () => {
+  mostrarModalAsignarTareas.value = false
   mostrarModalRecepcion.value = false
   ordenRecepcionPendienteId.value = ''
   cantidadRecibidaModal.value = 0
   notaRecepcionModal.value = ''
   ordenCambioPendienteId.value = ''
   estadoObjetivoCambio.value = ''
+  borradoresTareasOrden.value = []
+  tareasAsignadasGuardadasEnModal.value = 0
+  guardandoTareasAsignacion.value = false
+  noAsignarTareasOrden.value = false
+  errorAsignacionTareas.value = ''
 }
 
 const confirmarRecepcionModal = async () => {
@@ -4643,30 +5141,29 @@ const confirmarRecepcionModal = async () => {
   if (!orden || peticionOrdenEnCurso.value) return
 
   const cantidadOriginal = Number(orden.cantidadPrendas || 0)
-  const cantidadRecibida = Number(cantidadRecibidaModal.value || 0)
+  const cantidadRecibidaEntrada = cantidadRecibidaModal.value
+  const cantidadRecibida = Number(cantidadRecibidaEntrada)
   const notaLimpia = notaRecepcionModal.value.trim()
 
-  if (!Number.isFinite(cantidadRecibida) || cantidadRecibida <= 0) {
-    window.alert('Debes ingresar cuántas prendas se recibieron.')
+  if (cantidadRecibidaEntrada === '' || !Number.isFinite(cantidadRecibida) || cantidadRecibida < 0) {
+    window.alert('La cantidad recibida debe ser cero o mayor.')
     return
   }
 
   if (cantidadRecibida !== cantidadOriginal && !notaLimpia) {
-    window.alert('Si la cantidad recibida es diferente a la registrada, agrega una nota interna para dejar constancia.')
+    window.alert('Si la cantidad recibida es diferente a la registrada, agrega una nota de recepción para dejar constancia.')
     return
   }
 
   peticionOrdenEnCurso.value = true
 
   try {
-    const notaInterna = [
-      `Recepción confirmada: ${cantidadRecibida} de ${cantidadOriginal} prendas${cantidadRecibida !== cantidadOriginal ? ' (cantidad diferente)' : ''}`,
-      notaLimpia ? `Nota de recepción: ${notaLimpia}` : ''
-    ].filter(Boolean).join(' | ')
-
     const ordenActualizada = await cambiarEstado(orden.id, 'en_proceso', {
       cantidadPrendas: cantidadRecibida,
-      notaInterna
+      notaInterna: notaLimpia,
+      ...(noAsignarTareasOrden.value
+        ? { tareasAsignadas: [], noAsignarTareas: true }
+        : {})
     })
 
     if (enviarNotificacionRecepcion.value) {
@@ -4805,6 +5302,8 @@ const confirmarCambioEstado = async () => {
   const estado = estadoObjetivoCambio.value
 
   if (!orden || !estado || peticionOrdenEnCurso.value) return
+  if (confirmarTareasPendientesOrden.value && !motivoConfirmacionTareas.value.trim()) return
+  const cambioAListo = estado === 'listo' && orden.estado === 'en_proceso'
   if (
     estado === 'entregado' &&
     !turno.abierto &&
@@ -4826,6 +5325,9 @@ const confirmarCambioEstado = async () => {
   try {
     const reasignandoEntregaExistente =
       estado === 'entregado' && orden.estado === 'entregado'
+    const consultaLealtad = estado === 'entregado' && !reasignandoEntregaExistente
+      ? consultarTarjetaParaEntrega(orden)
+      : null
     // La reasignación de una entrega no debe volver a cobrar la orden.
     if (!reasignandoEntregaExistente && estado === 'entregado' && orden.estadoPago !== 'pagado') {
       await marcarPago(orden.id, 'pagado', {
@@ -4835,8 +5337,24 @@ const confirmarCambioEstado = async () => {
 
     const estadoParaActualizar = usarEntregaAntigua ? 'cerrada' : estado
     const ordenActualizada = await cambiarEstado(orden.id, estadoParaActualizar, {
-      ...(usarEntregaAntigua ? { turnoId: turnoIdEntregaAntigua.value } : {})
+      ...(usarEntregaAntigua ? { turnoId: turnoIdEntregaAntigua.value } : {}),
+      confirmarTareasPendientes: confirmarTareasPendientesOrden.value,
+      ...(confirmarTareasPendientesOrden.value
+        ? { motivoConfirmacionTareas: motivoConfirmacionTareas.value.trim() }
+        : {})
     })
+
+    if (cambioAListo) {
+      void cargarTareas().catch(async (error) => {
+        console.error('La orden pasó a Listo, pero no se pudo actualizar la lista de tareas:', error)
+        const toast = await toastController.create({
+          message: 'La orden pasó a Listo, pero no se pudo actualizar la lista de tareas. Recárgala para ver los cambios.',
+          duration: 4000,
+          color: 'warning'
+        })
+        await toast.present()
+      })
+    }
 
     if (usarEntregaAntigua) await cargarHistorial()
 
@@ -4845,23 +5363,17 @@ const confirmarCambioEstado = async () => {
     }
     cancelarCambioEstado()
     if (estado === 'entregado' && !reasignandoEntregaExistente) {
-      const telefono = `${ordenActualizada.codigoPais || '+503'}${ordenActualizada.telefono || ''}`
-      const digitosTelefono = telefono.replace(/\D/g, '')
-      if (digitosTelefono.length >= 7 && digitosTelefono.length <= 20) {
-        try {
-          const tarjeta = await buscarTarjetaLealtadPorTelefono(telefono)
-          if (tarjeta?.token) {
-            ordenLealtadPendiente.value = ordenActualizada
-            tokenTarjetaLealtadPendiente.value = tarjeta.token
-            errorVisitaLealtad.value = ''
-            resultadoVisitaLealtad.value = null
-            mostrarModalLealtad.value = true
-          }
-        } catch (error) {
-          window.alert(
-            `La orden fue entregada, pero no se pudo verificar la tarjeta de lealtad: ${error instanceof Error ? error.message : 'inténtalo de nuevo.'}`
-          )
-        }
+      const resultadoLealtad = await consultaLealtad
+      if (resultadoLealtad?.error) {
+        window.alert(
+          `La orden fue entregada, pero no se pudo verificar la tarjeta de lealtad: ${resultadoLealtad.error instanceof Error ? resultadoLealtad.error.message : 'inténtalo de nuevo.'}`
+        )
+      } else if (resultadoLealtad?.tarjeta?.token) {
+        ordenLealtadPendiente.value = ordenActualizada
+        tokenTarjetaLealtadPendiente.value = resultadoLealtad.tarjeta.token
+        errorVisitaLealtad.value = ''
+        resultadoVisitaLealtad.value = null
+        mostrarModalLealtad.value = true
       }
     }
     if (estado === 'entregado') {
@@ -4939,7 +5451,8 @@ const guardarNota = async () => {
 
   try {
     // Registrar como movimiento en lugar de solo actualizar nota interna
-    const movimientoCreado = await registrarMovimiento(ordenSeleccionada.value.id, notaTexto)
+    const textoMovimiento = notaTexto.startsWith('📝') ? notaTexto : `📝 ${notaTexto}`
+    const movimientoCreado = await registrarMovimiento(ordenSeleccionada.value.id, textoMovimiento)
     if (!movimientoCreado) throw new Error('No se pudo registrar el movimiento.')
     
     // Limpiar el textarea después de guardar
@@ -7735,6 +8248,12 @@ ion-modal.modal-retrasos::part(content) {
   gap: 8px;
 }
 
+.cargos-extra-lista {
+  max-height: 330px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .servicio-linea {
   display: flex;
   justify-content: space-between;
@@ -7948,6 +8467,37 @@ ion-modal.modal-retrasos::part(content) {
   padding: 4px 0 4px 30px;
 }
 
+.movimientos-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.movimientos-filtro {
+  min-height: 32px;
+  padding: 6px 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.movimientos-filtro.activo {
+  border-color: #15803d;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.movimientos-filtro:focus-visible {
+  outline: 2px solid #15803d;
+  outline-offset: 2px;
+}
+
 .movimientos-lista::before {
   content: '';
   position: absolute;
@@ -8145,6 +8695,34 @@ ion-modal.modal-retrasos::part(content) {
   line-height: 1.45;
 }
 
+.tareas-pendientes-confirmacion {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.tarea-pendiente-confirmacion {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid #d8e7ec;
+  border-radius: 12px;
+  background: #f7fbfc;
+  color: #173c55;
+}
+
+.tarea-pendiente-confirmacion span {
+  color: #5c7289;
+  font-size: 0.82rem;
+}
+
+.tareas-pendientes-confirmacion .modal-label {
+  margin-top: 4px;
+}
+
 .modal-confirmacion-botones {
   display: flex;
   gap: 10px;
@@ -8156,6 +8734,182 @@ ion-modal.modal-retrasos::part(content) {
 
 .modal-confirmacion-botones button {
   flex: 1;
+}
+
+.asignacion-tareas-header {
+  position: relative;
+  padding-right: 40px;
+}
+
+.asignacion-tareas-cerrar {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 1.3rem;
+}
+
+.asignacion-tareas-cerrar:disabled {
+  opacity: 0.5;
+}
+
+.asignacion-tareas-guardadas {
+  margin: 8px 0 0;
+  color: #15803d;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.asignacion-tareas-acciones {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.asignacion-tareas-acciones button {
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.modal-asignar-tareas .modal-confirmacion-contenido {
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.asignacion-tareas-lista {
+  display: grid;
+  gap: 12px;
+  max-height: 38vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.asignacion-tareas-contenido {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.asignacion-tarea-agregar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 1px dashed #238e87;
+  border-radius: 10px;
+  background: #effcf9;
+  color: #176f69;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.asignacion-tarea-agregar span {
+  display: grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  border-radius: 50%;
+  background: #d7f4ed;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.asignacion-tarea-agregar:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.asignacion-tarea-fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid #dbe4ed;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.asignacion-tarea-campos {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.asignacion-tarea-campos {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.asignacion-tarea-campos label {
+  display: grid;
+  gap: 5px;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.asignacion-tarea-campos select,
+.asignacion-tarea-campos input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.modal-asignar-tareas .asignacion-tarea-campos input {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  color-scheme: light;
+}
+
+.asignacion-tarea-quitar {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fff1f2;
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.asignacion-tareas-estado,
+.asignacion-tareas-aviso {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.asignacion-tareas-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 .extra-notificacion {
@@ -8294,6 +9048,18 @@ ion-modal.modal-retrasos::part(content) {
 }
 
 @media (max-width: 480px) {
+  .asignacion-tarea-fila {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .asignacion-tareas-acciones {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .asignacion-tarea-quitar {
+    width: 100%;
+  }
+
   .cards-grid {
     grid-template-columns: 1fr;
   }

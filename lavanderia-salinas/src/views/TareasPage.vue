@@ -115,7 +115,12 @@
                 <button class="primary-pill" @click="guardarTarea">Crear tarea</button>
               </div>
 
-              <button type="button" class="primary-pill abrir-asignacion-orden" @click="mostrarModalOrdenes = true">
+              <button
+                type="button"
+                class="primary-pill abrir-asignacion-orden"
+                :style="{ '--app-shell-header-color': apariencia.appShellHeaderColor }"
+                @click="mostrarModalOrdenes = true"
+              >
                 Asignar orden como tarea
               </button>
             </div>
@@ -189,6 +194,7 @@
                     <button
                       class="status-btn"
                       :class="{ active: tarea.completada }"
+                      :style="{ '--app-shell-header-color': apariencia.appShellHeaderColor }"
                       @click="alternar(tarea.id)"
                     >
                       {{ tarea.completada ? '↩️ Reabrir' : '✅ Completar' }}
@@ -269,6 +275,7 @@
           <button
             type="button"
             class="primary-pill"
+            :style="{ '--app-shell-header-color': apariencia.appShellHeaderColor }"
             :disabled="!ordenesMarcadasIds.length || guardandoOrdenes"
             @click="crearTareasDesdeOrdenes"
           >
@@ -287,8 +294,10 @@ import { useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import { useTareas, type PrioridadTarea } from '@/composables/useTareas'
 import { useOrdenes } from '@/composables/useOrdenes'
+import { useApariencia } from '@/composables/useApariencia'
 
 const router = useRouter()
+const { apariencia } = useApariencia()
 const irA = (ruta: string) => router.push(ruta).catch(() => {})
 
 const {
@@ -889,6 +898,18 @@ textarea {
 
 .abrir-asignacion-orden {
   margin-top: 12px;
+  background: var(--app-shell-header-color, #081a30);
+  color: var(--app-shell-header-text-color, #ffffff);
+}
+
+.abrir-asignacion-orden:hover:not(:disabled),
+.ordenes-acciones .primary-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--app-shell-header-color, #081a30) 82%, #000000);
+}
+
+.ordenes-acciones .primary-pill {
+  background: var(--app-shell-header-color, #081a30);
+  color: var(--app-shell-header-text-color, #ffffff);
 }
 
 .asignar-orden-modal {
@@ -1114,8 +1135,12 @@ textarea {
 }
 
 .status-btn {
-  background: linear-gradient(135deg, #123a66, #0d2b4e);
-  color: #ffffff;
+  background: linear-gradient(
+    135deg,
+    var(--app-shell-header-color, #081a30),
+    color-mix(in srgb, var(--app-shell-header-color, #081a30) 82%, #000000)
+  );
+  color: var(--app-shell-header-text-color, #ffffff);
 }
 
 .status-btn.active {
@@ -1562,7 +1587,7 @@ textarea {
 .abrir-asignacion-orden {
   width: 100%;
   margin-top: 14px;
-  background: linear-gradient(120deg, #174b71, #287b9a);
+  background: var(--app-shell-header-color, #081a30);
 }
 
 .tareas-workspace {
@@ -1736,12 +1761,13 @@ textarea {
 }
 
 .status-btn {
-  background: #123a66;
-  box-shadow: 0 4px 10px rgba(18, 58, 102, 0.14);
+  background: var(--app-shell-header-color, #081a30);
+  color: var(--app-shell-header-text-color, #ffffff);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--app-shell-header-color, #081a30) 20%, transparent);
 }
 
-.status-btn:hover {
-  background: #1b507e;
+.status-btn:hover:not(.active) {
+  background: color-mix(in srgb, var(--app-shell-header-color, #081a30) 82%, #000000);
 }
 
 .status-btn.active {

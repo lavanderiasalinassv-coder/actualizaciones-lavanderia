@@ -537,6 +537,13 @@ ipcMain.handle("reiniciar-electron", () => {
   app.exit(0);
 });
 
+ipcMain.handle("cerrar-aplicacion", (event) => {
+  if (!ventanaPrincipal || event.sender !== ventanaPrincipal.webContents) {
+    throw new Error("No se autorizó la solicitud para cerrar la aplicación.");
+  }
+  app.quit();
+});
+
 ipcMain.handle("obtener-configuracion-base-datos-predeterminada", () => {
   const archivoConfiguracion = app.isPackaged
     ? path.join(

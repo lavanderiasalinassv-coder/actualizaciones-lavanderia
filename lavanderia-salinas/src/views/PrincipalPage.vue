@@ -212,6 +212,14 @@
                 </span>
               </span>
               <span class="acceso-label">{{ a.label }}</span>
+              <span
+                v-if="a.route === '/tabs/reportes'"
+                class="caja-estado-indicador"
+                :class="turno.abierto ? 'caja-abierta' : 'caja-cerrada'"
+                role="img"
+                :aria-label="turno.abierto ? 'Caja abierta' : 'Caja cerrada'"
+                :title="turno.abierto ? 'Caja abierta' : 'Caja cerrada'"
+              ></span>
             </button>
           </div>
 
@@ -236,18 +244,20 @@
 
           <ul v-else class="tareas-lista">
             <li v-for="t in tareasPrincipales" :key="t.id" class="tarea-item" :class="{ bloqueada: funcionesBloqueadas }" @click="abrirModalTarea(t)">
-              <label class="tarea-check">
-                <input type="checkbox" :checked="t.completada" :disabled="funcionesBloqueadas" @click.stop @change="alternarCompletada(t.id)" />
-                <span></span>
-              </label>
               <div class="tarea-info">
                 <span class="tarea-texto" :class="{ hecha: t.completada }">
                   {{ t.emoji }} {{ t.titulo }}
                 </span>
                 <small>{{ t.asignadaANombre }}</small>
               </div>
-              <button class="tarea-detalle-btn" type="button" :disabled="funcionesBloqueadas" @click.stop="abrirModalTarea(t)">
-                Ver
+              <button
+                class="tarea-accion-btn"
+                :class="{ reactivar: t.completada }"
+                type="button"
+                :disabled="funcionesBloqueadas || guardandoTarea"
+                @click.stop="abrirModalTarea(t)"
+              >
+                {{ t.completada ? 'Reactivar tarea' : 'Completar' }}
               </button>
             </li>
           </ul>
@@ -348,11 +358,11 @@
             </p>
           </div>
 
-          <div class="tarea-modal-bloque">
+          <div v-if="!tareaSeleccionada.completada" class="tarea-modal-bloque">
             <span class="modal-label">Nota al completar</span>
             <textarea
               v-model="notaCierreTarea"
-              class="modal-textarea"
+              class="modal-textarea tarea-modal-nota"
               placeholder="Escribe una nota opcional para dejar contexto al equipo"
             ></textarea>
           </div>
@@ -361,10 +371,11 @@
             <ion-button class="btn-fantasma" @click="cerrarModalTarea">Cerrar</ion-button>
             <ion-button
               class="btn-primario"
-              :disabled="tareaSeleccionada.completada || guardandoTarea || funcionesBloqueadas"
-              @click="completarTareaDesdeModal"
+              :style="{ '--app-shell-header-color': apariencia.appShellHeaderColor }"
+              :disabled="guardandoTarea || funcionesBloqueadas"
+              @click="actualizarEstadoTareaDesdeModal"
             >
-              {{ tareaSeleccionada.completada ? 'Tarea completada' : (guardandoTarea ? 'Completando...' : 'Completar tarea') }}
+              {{ guardandoTarea ? (tareaSeleccionada.completada ? 'Reactivando...' : 'Completando...') : (tareaSeleccionada.completada ? 'Reactivar tarea' : 'Completar tarea') }}
             </ion-button>
           </div>
         </div>
@@ -1740,7 +1751,7 @@ const onToggleAsistencia = (activo: boolean) => {
     registrarSalida(empleadoActivo.value.id)
   }
 }
-const { tareasVisibles, alternarCompletada, completarTarea, cargarTareas } = useTareas()
+const { tareasVisibles, completarTarea, cargarTareas } = useTareas()
 const tareasPrincipales = computed(() =>
   esAdministrador.value ? tareasVisibles.value.slice(0, 4) : tareasVisibles.value
 )
@@ -1766,17 +1777,21 @@ const cerrarModalTarea = () => {
   notaCierreTarea.value = ''
 }
 
-const completarTareaDesdeModal = async () => {
-  if (funcionesBloqueadas.value || !tareaSeleccionada.value || tareaSeleccionada.value.completada) return
+const actualizarEstadoTareaDesdeModal = async () => {
+  if (funcionesBloqueadas.value || !tareaSeleccionada.value) return
 
   guardandoTarea.value = true
   try {
-    await completarTarea(tareaSeleccionada.value.id, true, notaCierreTarea.value)
-    await cargarTareas()
+    const completada = !tareaSeleccionada.value.completada
+    await completarTarea(
+      tareaSeleccionada.value.id,
+      completada,
+      completada ? notaCierreTarea.value : ''
+    )
     cerrarModalTarea()
   } catch (error) {
     const toast = await toastController.create({
-      message: error instanceof Error ? error.message : 'No se pudo completar la tarea.',
+      message: error instanceof Error ? error.message : 'No se pudo actualizar la tarea.',
       duration: 2500,
       color: 'danger',
       position: 'top'
@@ -2937,6 +2952,25 @@ const aplicarColor = () => {
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
+.caja-estado-indicador {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(10, 31, 56, 0.16);
+}
+
+.caja-estado-indicador.caja-abierta {
+  background: #16a34a;
+}
+
+.caja-estado-indicador.caja-cerrada {
+  background: #dc2626;
+}
+
 .acceso-item:hover {
   background: rgba(18, 58, 102, 0.08);
   transform: translateY(-1px);
@@ -3147,21 +3181,27 @@ const aplicarColor = () => {
   color: #0a1f38;
 }
 
-.tarea-check input {
-  width: 18px;
-  height: 18px;
-  accent-color: #123a66;
-}
-
-.tarea-detalle-btn {
+.tarea-accion-btn {
   border: 1px solid rgba(18, 58, 102, 0.14);
   background: #ffffff;
   color: #123a66;
   border-radius: 9px;
-  padding: 5px 10px;
-  font-size: 0.78rem;
+  padding: 7px 10px;
+  font-size: 0.76rem;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.tarea-accion-btn.reactivar {
+  border-color: rgba(180, 83, 9, 0.2);
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.tarea-accion-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .tarea-texto {
@@ -3500,6 +3540,12 @@ const aplicarColor = () => {
   font-family: inherit;
 }
 
+.tarea-modal-nota {
+  background-color: #ffffff !important;
+  color: #0a1f38 !important;
+  color-scheme: light;
+}
+
 .modal-botones {
   display: flex;
   gap: 10px;
@@ -3579,6 +3625,18 @@ const aplicarColor = () => {
   --color: #f5f9fc;
   --border-radius: 12px;
   font-weight: 700;
+}
+
+.tarea-modal-botones .btn-primario {
+  --background: linear-gradient(
+    135deg,
+    var(--app-shell-header-color, #081a30),
+    color-mix(in srgb, var(--app-shell-header-color, #081a30) 82%, #000000)
+  );
+  --color: var(--app-shell-header-text-color, #ffffff);
+  --background-hover: color-mix(in srgb, var(--app-shell-header-color, #081a30) 72%, #000000);
+  --background-activated: color-mix(in srgb, var(--app-shell-header-color, #081a30) 64%, #000000);
+  --box-shadow: 0 5px 13px color-mix(in srgb, var(--app-shell-header-color, #081a30) 24%, transparent);
 }
 
 .btn-fantasma {

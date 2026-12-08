@@ -1,5 +1,5 @@
 <template>
-  <ion-modal :is-open="isOpen" class="modal-visita-lealtad" @didDismiss="emit('close')">
+  <ion-modal :is-open="isOpen" :animated="false" class="modal-visita-lealtad" @didDismiss="emit('close')">
     <section class="visita-lealtad force-light" role="dialog" aria-labelledby="titulo-visita-lealtad">
       <header class="visita-encabezado">
         <span class="visita-etiqueta">PUNTO DE LEALTAD</span>

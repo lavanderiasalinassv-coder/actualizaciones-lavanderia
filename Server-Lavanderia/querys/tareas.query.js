@@ -1,6 +1,7 @@
 const { randomUUID } = require("crypto");
 const { pool } = require("../database/MySQLConexion");
 const { AppError } = require("../utils/errors");
+const { formatearNumero, registrarMovimientoConn } = require("./orden.query");
 
 const PRIORIDADES_VALIDAS = ["baja", "media", "alta"];
 const EMOJI_POR_DEFECTO = "🧼";
@@ -10,6 +11,40 @@ const EMOJI_POR_DEFECTO = "🧼";
 const normalizarTexto = (valor) => {
   if (typeof valor !== "string") return "";
   return valor.trim();
+};
+
+const registrarMovimientoTareaOrden = async (
+  conn,
+  tarea,
+  completada,
+  nota,
+  usuarioActual,
+) => {
+  const coincidencia = /\[ORDEN:#?(\d+)\]/.exec(tarea.descripcion || "");
+  if (!coincidencia) return;
+
+  const secuencia = Number(coincidencia[1]);
+  if (!Number.isSafeInteger(secuencia)) return;
+
+  const [[orden]] = await conn.query(
+    "SELECT id, secuencia FROM ordenes WHERE secuencia = ? LIMIT 1",
+    [secuencia],
+  );
+  if (!orden) return;
+
+  const nombreUsuario = normalizarTexto(usuarioActual?.nombre) || "Usuario";
+  const accion = completada ? "completada" : "reactivada";
+  const textoNota = completada && nota ? ` 📝 Nota: ${nota}` : "";
+  const textoMovimiento =
+    `Tarea «${tarea.titulo}» ${accion} por ${nombreUsuario} ` +
+    `en la orden ${formatearNumero(orden.secuencia)}.${textoNota}`;
+
+  await registrarMovimientoConn(
+    conn,
+    orden.id,
+    textoMovimiento,
+    usuarioActual || "Sistema",
+  );
 };
 
 const mapRowTarea = (row) => ({
@@ -45,11 +80,11 @@ const obtenerUsuarioEquipo = async (usuarioId) => {
   return rows.length ? rows[0] : null;
 };
 
-const obtenerIdUsuarioEquipoExistente = async (usuarioId) => {
+const obtenerIdUsuarioEquipoExistente = async (usuarioId, executor = pool) => {
   const id = normalizarTexto(usuarioId);
   if (!id) return null;
 
-  const [rows] = await pool.query(
+  const [rows] = await executor.query(
     "SELECT id FROM usuarios_equipo WHERE id = ? LIMIT 1",
     [id],
   );
@@ -139,60 +174,80 @@ const crearTarea = async (datos, usuarioActual) => {
 };
 
 const completarTarea = async (id, completada, nota, usuarioActual) => {
-  const tarea = await obtenerTareaPorId(id);
-  if (!tarea) {
-    throw new AppError("No se encontró la tarea.", 404);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[tareaRow]] = await conn.query(
+      "SELECT * FROM tareas WHERE id = ? FOR UPDATE",
+      [id],
+    );
+    if (!tareaRow) {
+      throw new AppError("No se encontró la tarea.", 404);
+    }
+
+    const tarea = mapRowTarea(tareaRow);
+    const esAdminActual = puedeGestionarTodasLasTareas(usuarioActual);
+    const puedeEditar =
+      esAdminActual ||
+      !usuarioActual?.id ||
+      tarea.asignadaAId === usuarioActual.id;
+    if (!puedeEditar) {
+      throw new AppError("No puedes modificar esta tarea.", 403);
+    }
+
+    const notaLimpia = normalizarTexto(nota);
+    let descripcionActualizada = null;
+    if (completada && notaLimpia) {
+      const autorNota = normalizarTexto(usuarioActual?.nombre) || "Usuario";
+      const fechaNota = new Date().toLocaleString("es-ES", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const bloqueNota = `Nota de cierre (${fechaNota} · ${autorNota}): ${notaLimpia}`;
+      const descripcionBase = normalizarTexto(tarea.descripcion || "");
+      descripcionActualizada = descripcionBase
+        ? `${descripcionBase}\n\n${bloqueNota}`
+        : bloqueNota;
+    }
+
+    const completadaPorId = completada
+      ? await obtenerIdUsuarioEquipoExistente(usuarioActual?.id, conn)
+      : null;
+    await conn.execute(
+      `UPDATE tareas SET
+        completada = ?,
+        completada_en = ?,
+        completada_por_id = ?,
+        completada_por_nombre = ?
+        ,descripcion = COALESCE(?, descripcion)
+       WHERE id = ?`,
+      [
+        completada ? 1 : 0,
+        completada ? new Date() : null,
+        completadaPorId,
+        completada ? normalizarTexto(usuarioActual?.nombre) || null : null,
+        descripcionActualizada,
+        id,
+      ],
+    );
+
+    await registrarMovimientoTareaOrden(
+      conn,
+      tarea,
+      completada,
+      notaLimpia,
+      usuarioActual,
+    );
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
   }
-
-  const esAdminActual = puedeGestionarTodasLasTareas(usuarioActual);
-  const puedeEditar =
-    esAdminActual ||
-    !usuarioActual?.id ||
-    tarea.asignadaAId === usuarioActual.id;
-
-  if (!puedeEditar) {
-    throw new AppError("No puedes modificar esta tarea.", 403);
-  }
-
-  const notaLimpia = normalizarTexto(nota);
-  let descripcionActualizada = null;
-  if (completada && notaLimpia) {
-    const autorNota = normalizarTexto(usuarioActual?.nombre) || "Usuario";
-    const fechaNota = new Date().toLocaleString("es-ES", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    const bloqueNota = `Nota de cierre (${fechaNota} · ${autorNota}): ${notaLimpia}`;
-    const descripcionBase = normalizarTexto(tarea.descripcion || "");
-    descripcionActualizada = descripcionBase
-      ? `${descripcionBase}\n\n${bloqueNota}`
-      : bloqueNota;
-  }
-
-  const completadaPorId = completada
-    ? await obtenerIdUsuarioEquipoExistente(usuarioActual?.id)
-    : null;
-
-  await pool.query(
-    `UPDATE tareas SET
-      completada = ?,
-      completada_en = ?,
-      completada_por_id = ?,
-      completada_por_nombre = ?
-      ,descripcion = COALESCE(?, descripcion)
-     WHERE id = ?`,
-    [
-      completada ? 1 : 0,
-      completada ? new Date() : null,
-      completadaPorId,
-      completada ? normalizarTexto(usuarioActual?.nombre) || null : null,
-      descripcionActualizada,
-      id,
-    ],
-  );
 
   return obtenerTareaPorId(id);
 };

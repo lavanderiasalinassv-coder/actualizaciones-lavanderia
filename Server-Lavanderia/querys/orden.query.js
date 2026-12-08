@@ -1972,6 +1972,130 @@ const crearOrden = async (datos, usuario = "Sistema") => {
   }
 };
 
+const guardarTareasOrdenConn = async (conn, id, orden, tareas, usuario) => {
+  const usuarioActual = normalizarUsuario(usuario);
+  const rolUsuario = String(usuarioActual.rol || "").trim().toLowerCase();
+  if (!["administrador", "admin", "cajero"].includes(rolUsuario)) {
+    throw new AppError(
+      "Solo cajeros y administradores pueden asignar tareas de una orden.",
+      403,
+    );
+  }
+
+  const numeroOrden = formatearNumero(orden.secuencia);
+  const [[creador]] = await conn.query(
+    "SELECT id FROM usuarios_equipo WHERE id = ? LIMIT 1",
+    [usuarioActual.id || ""],
+  );
+  for (const tarea of tareas) {
+    const titulo = String(tarea?.titulo ?? "").trim();
+    const asignadaAId = String(tarea?.asignadaAId ?? "").trim();
+    if (!titulo || titulo.length > 120 || !asignadaAId) {
+      throw new AppError(
+        "Cada tarea necesita un título y un usuario asignado válido.",
+        400,
+      );
+    }
+
+    const [[asignadaA]] = await conn.query(
+      "SELECT id, nombre, rol FROM usuarios_equipo WHERE id = ? AND activo = 1 LIMIT 1",
+      [asignadaAId],
+    );
+    if (!asignadaA) {
+      throw new AppError(
+        "El usuario seleccionado no existe o está inactivo.",
+        400,
+      );
+    }
+    if (
+      ["administrador", "admin"].includes(
+        String(asignadaA.rol || "").trim().toLowerCase(),
+      )
+    ) {
+      throw new AppError(
+        "Las tareas de una orden no se pueden asignar a administradores.",
+        400,
+      );
+    }
+
+    await conn.execute(
+      `INSERT INTO tareas
+        (id, titulo, descripcion, emoji, prioridad, asignada_a_id, asignada_a_nombre, creada_por_id, creada_por_nombre)
+       VALUES (?, ?, ?, ?, 'media', ?, ?, ?, ?)`,
+      [
+        randomUUID(),
+        `Tarea de ${titulo} en la orden ${numeroOrden}`,
+        `Asignada para la orden ${numeroOrden}. [ORDEN:${numeroOrden}]`,
+        "📦",
+        asignadaA.id,
+        asignadaA.nombre,
+        creador?.id || null,
+        usuarioActual.nombre || "Sistema",
+      ],
+    );
+    await registrarMovimientoConn(
+      conn,
+      id,
+      `${usuarioActual.nombre || "Sistema"} asignó la tarea «${titulo}» de la orden ${numeroOrden} a ${asignadaA.nombre}.`,
+      usuario,
+    );
+  }
+};
+
+const asignarTareasAOrden = async (id, tareas, usuario) => {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[orden]] = await conn.query(
+      "SELECT * FROM ordenes WHERE id = ? FOR UPDATE",
+      [id],
+    );
+    if (!orden) throw new AppError("Orden no encontrada.", 404);
+    if (orden.estado !== "pendiente") {
+      throw new AppError(
+        "Solo se pueden asignar tareas a una orden pendiente.",
+        409,
+      );
+    }
+    if (!Array.isArray(tareas) || tareas.length === 0) {
+      throw new AppError("Debes indicar al menos una tarea para asignar.", 400);
+    }
+
+    await guardarTareasOrdenConn(conn, id, orden, tareas, usuario);
+    await conn.commit();
+    return await obtenerOrdenCompleta(id);
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+};
+
+const obtenerTareasPendientesOrden = async (id) => {
+  const [[orden]] = await pool.query(
+    "SELECT id, secuencia FROM ordenes WHERE id = ? LIMIT 1",
+    [id],
+  );
+  if (!orden) throw new AppError("Orden no encontrada.", 404);
+
+  const [tareas] = await pool.query(
+    `SELECT id, titulo, asignada_a_nombre
+     FROM tareas
+     WHERE completada = 0 AND descripcion LIKE ?
+     ORDER BY creada_en ASC, id ASC`,
+    [`%[ORDEN:${formatearNumero(orden.secuencia)}]%`],
+  );
+  return {
+    cantidad: tareas.length,
+    tareas: tareas.map((tarea) => ({
+      id: String(tarea.id),
+      titulo: tarea.titulo,
+      asignadaA: tarea.asignada_a_nombre || "Sin asignar",
+    })),
+  };
+};
+
 const actualizarEstado = async (
   id,
   estado,
@@ -1986,6 +2110,51 @@ const actualizarEstado = async (
       [id],
     );
     if (!orden) throw new AppError("Orden no encontrada.", 404);
+
+    let tareasPendientesOrden = [];
+    let tareasOrdenParaEliminar = [];
+    let motivoConfirmacionTareas = "";
+    if (estado === "listo" && orden.estado === "en_proceso") {
+      const [tareasOrden] = await conn.query(
+        `SELECT id, titulo, asignada_a_nombre, completada
+         FROM tareas
+         WHERE descripcion LIKE ?
+         FOR UPDATE`,
+        [`%[ORDEN:${formatearNumero(orden.secuencia)}]%`],
+      );
+      tareasOrdenParaEliminar = tareasOrden;
+      const tareasPendientes = tareasOrden.filter(
+        (tarea) => Number(tarea.completada) !== 1,
+      );
+      if (
+        tareasPendientes.length > 0 &&
+        cambios.confirmarTareasPendientes !== true
+      ) {
+        throw new AppError(
+          "Hay tareas de esta orden pendientes de completar.",
+          409,
+        );
+      }
+      if (tareasPendientes.length > 0) {
+        motivoConfirmacionTareas =
+          typeof cambios.motivoConfirmacionTareas === "string"
+            ? cambios.motivoConfirmacionTareas.replace(/\s+/g, " ").trim()
+            : "";
+        if (!motivoConfirmacionTareas) {
+          throw new AppError(
+            "Debes indicar el motivo para confirmar las tareas pendientes.",
+            400,
+          );
+        }
+        if (motivoConfirmacionTareas.length > 500) {
+          throw new AppError(
+            "El motivo para confirmar las tareas no puede exceder 500 caracteres.",
+            400,
+          );
+        }
+      }
+      tareasPendientesOrden = tareasPendientes;
+    }
 
     if (orden.estado === "cancelada" && estado !== "cancelada") {
       await descontarInventarioOrden(conn, id);
@@ -2109,21 +2278,95 @@ const actualizarEstado = async (
       );
     }
 
-    const textoMovimiento =
+    const textoCambioEstado =
+      `Estado cambiado a ${estado === "cerrada" && cambios.turnoId ? "entregado" : estado}${cajaTexto}`;
+    const textoMovimientoCaja = esCambioCajaEntrega
+      ? numeroCajaAnterior != null && numeroCajaEfectiva != null
+        ? `Entrega trasladada de Caja #${numeroCajaAnterior} a Caja #${numeroCajaEfectiva}`
+        : `Caja de entrega actualizada a Caja #${numeroCajaEfectiva ?? "?"}`
+      : "";
+    const textoMovimientoAdicional =
       typeof cambios.textoMovimiento === "string" &&
       cambios.textoMovimiento.trim()
         ? cambios.textoMovimiento.trim()
-        : esCambioCajaEntrega
-          ? numeroCajaAnterior != null && numeroCajaEfectiva != null
-            ? `Entrega trasladada de Caja #${numeroCajaAnterior} a Caja #${numeroCajaEfectiva}`
-            : `Caja de entrega actualizada a Caja #${numeroCajaEfectiva ?? "?"}`
-          : `Estado cambiado a ${estado === "cerrada" && cambios.turnoId ? "entregado" : estado}${cajaTexto}`;
+        : "";
     if (
       !(orden.estado === "entregado" &&
         estado === "entregado" &&
         !esCambioCajaEntrega)
     ) {
-      await registrarMovimientoConn(conn, id, textoMovimiento, usuario);
+      if (orden.estado !== estado || !esCambioCajaEntrega) {
+        await registrarMovimientoConn(conn, id, textoCambioEstado, usuario);
+      }
+      if (
+        textoMovimientoCaja &&
+        textoMovimientoCaja !== textoCambioEstado
+      ) {
+        await registrarMovimientoConn(conn, id, textoMovimientoCaja, usuario);
+      }
+      if (
+        textoMovimientoAdicional &&
+        textoMovimientoAdicional !== textoCambioEstado &&
+        textoMovimientoAdicional !== textoMovimientoCaja
+      ) {
+        await registrarMovimientoConn(conn, id, textoMovimientoAdicional, usuario);
+      }
+    }
+
+    if (tareasPendientesOrden.length > 0) {
+      const usuarioActual = normalizarUsuario(usuario);
+      const [[usuarioEquipo]] = await conn.query(
+        "SELECT id FROM usuarios_equipo WHERE id = ? LIMIT 1",
+        [usuarioActual.id || ""],
+      );
+      const completadaEn = new Date();
+      for (const tarea of tareasPendientesOrden) {
+        await conn.execute(
+          `UPDATE tareas SET
+            completada = 1,
+            completada_en = ?,
+            completada_por_id = ?,
+            completada_por_nombre = ?
+           WHERE id = ? AND completada = 0`,
+          [
+            completadaEn,
+            usuarioEquipo?.id || null,
+            usuarioActual.nombre || "Sistema",
+            tarea.id,
+          ],
+        );
+        await registrarMovimientoConn(
+          conn,
+          id,
+          `${usuarioActual.nombre || "Sistema"} confirmó como completada la tarea «${tarea.titulo}» asignada a ${tarea.asignada_a_nombre || "Sin asignar"} por motivo de: ${motivoConfirmacionTareas}.`,
+          usuario,
+        );
+      }
+    }
+
+    for (const tarea of tareasOrdenParaEliminar) {
+      await conn.execute("DELETE FROM tareas WHERE id = ?", [tarea.id]);
+    }
+
+    if (
+      estado === "en_proceso" &&
+      orden.estado === "pendiente" &&
+      Array.isArray(cambios.tareasAsignadas)
+    ) {
+      const tareas = cambios.tareasAsignadas;
+      if (tareas.length > 0) {
+        await guardarTareasOrdenConn(conn, id, orden, tareas, usuario);
+      }
+      if (tareas.length === 0 && cambios.noAsignarTareas === true) {
+        const numeroOrden = formatearNumero(orden.secuencia);
+        const usuarioActual = normalizarUsuario(usuario);
+        await registrarMovimientoConn(
+          conn,
+          id,
+          `${usuarioActual.nombre || "Sistema"} decidió no asignar tareas a la orden ${numeroOrden}.`,
+          usuario,
+        );
+      }
     }
 
     await conn.commit();
@@ -3560,6 +3803,8 @@ module.exports = {
   aplicarMoraAntiguaOrden,
   crearOrden,
   actualizarEstado,
+  asignarTareasAOrden,
+  obtenerTareasPendientesOrden,
   actualizarPago,
   registrarAnticipo,
   eliminarAnticipo,
@@ -3572,6 +3817,7 @@ module.exports = {
   restaurarOrden,
   eliminarOrden,
   registrarMovimiento,
+  registrarMovimientoConn,
   actualizarCamposOrden,
   construirTextoCambioCliente,
   aplicarDescuentoOrden,

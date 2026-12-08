@@ -8,16 +8,6 @@
       </header>
 
       <section class="ajustes-grid">
-        <article class="ajuste-card voz-card">
-          <div class="card-heading">
-            <div>
-              <p class="eyebrow">Escritorio</p>
-              <h3>Voz de Burbujita</h3>
-            </div>
-          </div>
-          <p class="card-copy">La respuesta de Burbujita se muestra sin reproducción de voz.</p>
-        </article>
-
         <button v-if="esAdministrador" class="ajuste-card enlace-card" type="button" @click="irA('/tabs/entrenamiento-sali')">
           <div class="card-icon"><ion-icon :icon="sparklesOutline" /></div>
           <div class="card-heading"><h3>Entrenamiento</h3><ion-icon :icon="chevronForwardOutline" /></div>
@@ -71,9 +61,8 @@ onMounted(async () => {
 h2, h3, p { margin-top: 0; }
 h2 { margin-bottom: 5px; color: #123a66; font-size: 1.65rem; font-weight: 900; }
 .sali-ai-header > div > p:last-child { margin: 0; color: #6d829c; }
-.ajustes-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.ajustes-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
 .ajuste-card { min-width: 0; padding: 20px; border: 1px solid #d8e8ef; border-radius: 10px; background: rgba(255,255,255,.88); box-shadow: 0 7px 20px rgba(18,58,102,.07); text-align: left; }
-.voz-card { border-color: #8bd2d1; background: linear-gradient(145deg, #f2fffd, #fff); }
 .enlace-card { color: #102a43; cursor: pointer; transition: transform .18s ease, border-color .18s ease; }
 .enlace-card:hover { transform: translateY(-3px); border-color: #53bfc0; }
 .card-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 17px; border-radius: 12px; background: #dff5f2; color: #16756c; font-size: 22px; }

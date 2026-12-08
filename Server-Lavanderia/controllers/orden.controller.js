@@ -12,6 +12,8 @@ const {
   aplicarMoraAntiguaOrden,
   crearOrden,
   actualizarEstado,
+  asignarTareasAOrden,
+  obtenerTareasPendientesOrden,
   actualizarPago,
   registrarAnticipo,
   eliminarAnticipo,
@@ -114,6 +116,15 @@ const obtenerOrden = async (req, res) => {
   }
 };
 
+const consultarTareasPendientes = async (req, res) => {
+  try {
+    const tareasPendientes = await obtenerTareasPendientesOrden(req.params.id);
+    res.status(200).json(tareasPendientes);
+  } catch (error) {
+    manejarError(res, error);
+  }
+};
+
 const protegerOrdenCerradaCancelada = async (req, res, next) => {
   if (req.method === "POST" && req.path.endsWith("/restaurar")) {
     return next();
@@ -176,8 +187,17 @@ const crear = async (req, res) => {
 
 const cambiarEstado = async (req, res) => {
   try {
-    const { estado, notaInterna, cantidadPrendas, fechaEntregado, turnoId } =
-      req.body;
+    const {
+      estado,
+      notaInterna,
+      cantidadPrendas,
+      fechaEntregado,
+      turnoId,
+      tareasAsignadas,
+      noAsignarTareas,
+      confirmarTareasPendientes,
+      motivoConfirmacionTareas,
+    } = req.body;
     const estadosValidos = [
       "pendiente",
       "en_proceso",
@@ -194,6 +214,36 @@ const cambiarEstado = async (req, res) => {
     const usuario = obtenerUsuarioAuditoria(req);
     const turnoActual = await obtenerTurno();
     const ordenActual = await obtenerOrdenPorId(req.params.id);
+    if (tareasAsignadas !== undefined) {
+      if (!Array.isArray(tareasAsignadas)) {
+        return res.status(400).json({ error: "La lista de tareas no es válida." });
+      }
+      if (estado !== "en_proceso" || ordenActual.estado !== "pendiente") {
+        return res.status(409).json({
+          error: "Las tareas solo se pueden asignar al recibir una orden pendiente.",
+        });
+      }
+      const rolUsuario = (usuario.rol || "").toLowerCase();
+      if (
+        tareasAsignadas.length > 0 &&
+        !esAdministrador(usuario) &&
+        rolUsuario !== "cajero"
+      ) {
+        return res.status(403).json({
+          error: "Solo cajeros y administradores pueden asignar tareas de una orden.",
+        });
+      }
+      if (tareasAsignadas.length === 0 && noAsignarTareas !== true) {
+        return res.status(400).json({
+          error: "Confirma si deseas continuar sin asignar tareas.",
+        });
+      }
+      if (tareasAsignadas.length > 0 && noAsignarTareas === true) {
+        return res.status(400).json({
+          error: "No puedes enviar tareas asignadas y marcar que no se asignó ninguna.",
+        });
+      }
+    }
 
     if (
       (estado === "entregado" || (estado === "cerrada" && turnoId)) &&
@@ -221,15 +271,14 @@ const cambiarEstado = async (req, res) => {
     }
 
     let cantidadRecepcion = undefined;
-    let notaRecepcion = undefined;
     let textoMovimiento = undefined;
 
     if (estado === "en_proceso" && ordenActual.estado === "pendiente") {
       cantidadRecepcion = Number(cantidadPrendas);
       const cantidadOriginal = Number(ordenActual.cantidadPrendas || 0);
-      if (!Number.isFinite(cantidadRecepcion) || cantidadRecepcion <= 0) {
+      if (!Number.isFinite(cantidadRecepcion) || cantidadRecepcion < 0) {
         return res.status(400).json({
-          error: "Debes indicar cuántas prendas se reciben.",
+          error: "La cantidad recibida debe ser cero o mayor.",
         });
       }
 
@@ -238,29 +287,56 @@ const cambiarEstado = async (req, res) => {
       if (cantidadRecepcion !== cantidadOriginal && !notaRecepcionTexto) {
         return res.status(400).json({
           error:
-            "Si la cantidad recibida es diferente a la registrada, debes agregar una nota interna.",
+            "Si la cantidad recibida es diferente a la registrada, debes agregar una nota de recepción.",
         });
       }
 
-      const partesNota = [
-        `Recepción por operador: ${cantidadRecepcion} de ${cantidadOriginal} prendas${cantidadRecepcion !== cantidadOriginal ? " (cantidad diferente)" : ""}`,
-      ];
-      if (notaRecepcionTexto) partesNota.push(notaRecepcionTexto);
-      notaRecepcion = partesNota.join(" | ");
-      textoMovimiento = `Recepción confirmada: ${cantidadRecepcion} de ${cantidadOriginal} prendas${cantidadRecepcion !== cantidadOriginal ? " (cantidad diferente)" : ""}`;
-    }
-
-    if (esOperador(usuario) && estado === "listo") {
-      textoMovimiento = "Orden marcada como lista por operador";
+      const textoRecepcion = `Recepción confirmada: ${cantidadRecepcion} de ${cantidadOriginal} prendas${cantidadRecepcion !== cantidadOriginal ? " (cantidad diferente)" : ""}`;
+      textoMovimiento = notaRecepcionTexto
+        ? `${textoRecepcion} | 📝 ${notaRecepcionTexto}`
+        : textoRecepcion;
     }
 
     const orden = await actualizarEstado(req.params.id, estado, usuario, {
       cantidadPrendas: cantidadRecepcion,
-      notaInterna: notaRecepcion,
       textoMovimiento,
       fechaEntregado,
       turnoId: esAdministrador(usuario) ? turnoId : undefined,
+      tareasAsignadas,
+      noAsignarTareas,
+      confirmarTareasPendientes,
+      motivoConfirmacionTareas,
     });
+    res.status(200).json(orden);
+  } catch (error) {
+    manejarError(res, error);
+  }
+};
+
+const asignarTareas = async (req, res) => {
+  try {
+    const tareasAsignadas = req.body?.tareasAsignadas;
+    if (!Array.isArray(tareasAsignadas) || tareasAsignadas.length === 0) {
+      return res.status(400).json({
+        error: "Debes indicar al menos una tarea para asignar.",
+      });
+    }
+
+    const usuario = obtenerUsuarioAuditoria(req);
+    if (
+      !esAdministrador(usuario) &&
+      (usuario.rol || "").toLowerCase() !== "cajero"
+    ) {
+      return res.status(403).json({
+        error: "Solo cajeros y administradores pueden asignar tareas de una orden.",
+      });
+    }
+
+    const orden = await asignarTareasAOrden(
+      req.params.id,
+      tareasAsignadas,
+      usuario,
+    );
     res.status(200).json(orden);
   } catch (error) {
     manejarError(res, error);
@@ -734,10 +810,12 @@ module.exports = {
   listarOrdenes,
   actualizarMoraAntesDeOperacion,
   obtenerOrden,
+  consultarTareasPendientes,
   protegerOrdenCerradaCancelada,
   recalcularMora,
   crear,
   cambiarEstado,
+  asignarTareas,
   detenerMora,
   reanudarMora,
   eliminarMora,

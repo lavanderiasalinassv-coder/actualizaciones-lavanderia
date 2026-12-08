@@ -10,6 +10,8 @@ router.post("/", controller.crear);
 router.post("/:id/recalcular-mora", controller.recalcularMora);
 router.post("/:id/aplicar-mora-antigua", controller.aplicarMoraAntigua);
 router.patch("/:id/estado", controller.actualizarMoraAntesDeOperacion, controller.cambiarEstado);
+router.post("/:id/tareas", controller.asignarTareas);
+router.post("/:id/tareas-pendientes", controller.consultarTareasPendientes);
 router.post("/:id/detener-mora", controller.detenerMora);
 router.post("/:id/reanudar-mora", controller.reanudarMora);
 router.post("/:id/eliminar-mora", controller.eliminarMora);

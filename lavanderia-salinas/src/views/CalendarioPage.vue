@@ -58,7 +58,7 @@
           :key="filtro.value"
           class="filtro-chip"
           :class="{ active: estadoActivo === filtro.value }"
-          :style="estadoActivo === filtro.value ? { background: filtro.color, borderColor: filtro.color, color: '#ffffff' } : {}"
+          :style="estadoActivo === filtro.value ? { background: filtro.color, borderColor: filtro.color, color: filtro.value === 'todos' ? 'var(--app-shell-header-text-color, #ffffff)' : '#ffffff' } : {}"
           @click="estadoActivo = filtro.value"
         >
           <span class="dot" :style="{ background: estadoActivo === filtro.value ? '#ffffff' : filtro.color }"></span>
@@ -716,7 +716,7 @@ const estadoColores: Record<OrdenEstado, { dot: string; bg: string; text: string
 }
 
 const filtrosEstado: { label: string; value: 'todos' | OrdenEstado; color: string }[] = [
-  { label: 'Todas', value: 'todos', color: '#123a66' },
+  { label: 'Todas', value: 'todos', color: 'var(--app-shell-header-color, #123a66)' },
   { label: 'Pendiente', value: 'pendiente', color: estadoColores.pendiente.dot },
   { label: 'En proceso', value: 'en_proceso', color: estadoColores.en_proceso.dot },
   { label: 'Listo', value: 'listo', color: estadoColores.listo.dot },

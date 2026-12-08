@@ -1,42 +1,9 @@
 <template>
   <ion-page class="force-light" :style="estiloLogin">
     <NieveNavidena />
-    <ion-content class="keypad-container" :class="`login-theme-${apariencia.loginTheme}`" :scroll-y="false" :style="estiloLogin">
+    <ion-content class="keypad-container" :class="[`login-theme-${apariencia.loginTheme}`, { 'login-cargando': cargando }]" :scroll-y="false" :style="estiloLogin">
       <TematicaAmbiente />
       <div v-if="tematicaActiva === 'independencia'" class="banda-independencia" aria-hidden="true"></div>
-      <div v-if="cargando" class="loading-overlay">
-        <div class="escena-lavado">
-          <svg class="lavadora-animada" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-            <rect x="14" y="8" width="72" height="84" rx="14" fill="var(--login-color)" stroke="var(--login-color)" stroke-width="2"/>
-            <line x1="14" y1="26" x2="86" y2="26" stroke="var(--login-color)" stroke-width="1.5" opacity="0.6"/>
-            <circle cx="74" cy="17" r="2" fill="var(--login-color)"/>
-            <circle cx="66" cy="17" r="2" fill="var(--login-color)"/>
-            <circle class="drum-ring" cx="50" cy="58" r="26" fill="color-mix(in srgb, var(--login-color) 18%, #ffffff)" stroke="var(--login-color)" stroke-width="3"/>
-            <clipPath id="drumClip">
-              <circle cx="50" cy="58" r="21" />
-            </clipPath>
-            <g clip-path="url(#drumClip)">
-              <rect class="agua agua-1" x="20" y="58" width="60" height="30" fill="var(--login-color)"/>
-              <rect class="agua agua-2" x="20" y="62" width="60" height="26" fill="color-mix(in srgb, var(--login-color) 35%, #ffffff)" opacity="0.75"/>
-            </g>
-          </svg>
-          <div class="sombra-suelo"></div>
-        </div>
-        <p>
-          <template v-if="comprobandoActualizaciones">Comprobando actualizaciones...</template>
-          <template v-else>Espere por favor…<br />Estamos preparando su ciclo de lavado</template>
-        </p>
-      </div>
-
-      <button
-        class="btn-apagar-app"
-        type="button"
-        aria-label="Apagar aplicación"
-        :disabled="cargando || cargando2FA"
-        @click="apagarAplicacion"
-      >
-        <ion-icon :icon="powerOutline" />
-      </button>
 
       <div class="desktop-layout" :class="[`login-layout-${apariencia.loginLayout}`, `login-theme-${apariencia.loginTheme}`]">
         <section class="brand-side">
@@ -153,6 +120,40 @@
         {{ fechaHoraActual }}
       </div>
     </ion-content>
+
+    <div v-if="cargando" class="loading-overlay">
+      <div class="escena-lavado">
+        <svg class="lavadora-animada" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <rect x="14" y="8" width="72" height="84" rx="14" fill="var(--login-color)" stroke="var(--login-color)" stroke-width="2"/>
+          <line x1="14" y1="26" x2="86" y2="26" stroke="var(--login-color)" stroke-width="1.5" opacity="0.6"/>
+          <circle cx="74" cy="17" r="2" fill="var(--login-color)"/>
+          <circle cx="66" cy="17" r="2" fill="var(--login-color)"/>
+          <circle class="drum-ring" cx="50" cy="58" r="26" fill="color-mix(in srgb, var(--login-color) 18%, #ffffff)" stroke="var(--login-color)" stroke-width="3"/>
+          <clipPath id="drumClip">
+            <circle cx="50" cy="58" r="21" />
+          </clipPath>
+          <g clip-path="url(#drumClip)">
+            <rect class="agua agua-1" x="20" y="58" width="60" height="30" fill="var(--login-color)"/>
+            <rect class="agua agua-2" x="20" y="62" width="60" height="26" fill="color-mix(in srgb, var(--login-color) 35%, #ffffff)" opacity="0.75"/>
+          </g>
+        </svg>
+        <div class="sombra-suelo"></div>
+      </div>
+      <p>
+        <template v-if="comprobandoActualizaciones">Comprobando actualizaciones...</template>
+        <template v-else>Espere por favor…<br />Estamos preparando su ciclo de lavado</template>
+      </p>
+    </div>
+
+    <button
+      class="btn-apagar-app"
+      type="button"
+      aria-label="Cerrar aplicación"
+      title="Cerrar aplicación"
+      @click="apagarAplicacion"
+    >
+      <ion-icon :icon="powerOutline" />
+    </button>
 
     <!-- Modal 2FA -->
     <ion-modal :is-open="mostrarModal2FA" class="modal-2fa" :style="estiloLogin" @didDismiss="cerrarModal2FA">
@@ -308,7 +309,6 @@ import {
 } from '@ionic/vue'
 import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { App as CapacitorApp } from '@capacitor/app'
 import logo from '@/assets/logo.png'
 import { personCircleOutline, fingerPrintOutline as iconoHuella, powerOutline, warningOutline } from 'ionicons/icons'
 import { autenticarUsuarioEquipo } from '@/composables/useEquipo'
@@ -420,6 +420,7 @@ const comprobandoActualizaciones = ref(false)
 
 type ElectronAPIActualizaciones = {
   isElectron?: boolean
+  cerrarAplicacion?: () => Promise<void>
   buscarActualizaciones?: () => Promise<{
     supported?: boolean
     updateAvailable?: boolean
@@ -490,13 +491,27 @@ const apagarAplicacion = async () => {
     return
   }
 
-  try {
-    await CapacitorApp.exitApp()
+  const api = (window as Window & { electronAPI?: ElectronAPIActualizaciones }).electronAPI
+  if (!api?.cerrarAplicacion) {
+    const toast = await toastController.create({
+      message: 'No se pudo cerrar la aplicación. Inténtelo de nuevo.',
+      duration: 2200,
+      color: 'danger'
+    })
+    toast.present()
     return
-  } catch {
   }
 
-  window.close()
+  try {
+    await api.cerrarAplicacion()
+  } catch {
+    const toast = await toastController.create({
+      message: 'No se pudo cerrar la aplicación. Inténtelo de nuevo.',
+      duration: 2200,
+      color: 'danger'
+    })
+    toast.present()
+  }
 }
 
 const teclas = [
@@ -1014,10 +1029,15 @@ ion-content {
   color: #0a1f38;
 }
 
+.keypad-container.login-cargando {
+  filter: blur(6px);
+}
+
 .loading-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(8, 16, 28, 0.78);
+  background: rgba(8, 16, 28, 0.22);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   z-index: 9999;
   display: flex;
@@ -1039,29 +1059,28 @@ ion-content {
   position: fixed;
   bottom: 20px;
   right: 20px;
-  z-index: 1100;
-  width: 56px;
-  height: 56px;
+  z-index: 10000;
+  width: 64px;
+  height: 64px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  border-radius: 999px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.24);
   cursor: pointer;
-  transition: transform 0.15s ease, color 0.2s ease;
+  touch-action: manipulation;
+  transition: transform 0.15s ease, background-color 0.2s ease;
 }
 
 .btn-apagar-app:hover {
-  color: rgba(255, 255, 255, 0.95);
-  transform: translateY(-1px);
+  color: rgba(255, 255, 255, 0.65);
 }
 
-.btn-apagar-app:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  transform: none;
+.btn-apagar-app:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
 }
 
 .btn-apagar-app ion-icon {

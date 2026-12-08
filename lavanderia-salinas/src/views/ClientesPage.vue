@@ -2,7 +2,11 @@
   <AppShell>
     <div class="page-content">
       <div class="header-row">
-        <ion-button class="btn-primario" @click="abrirFormulario()">
+        <ion-button
+          class="btn-primario btn-agregar-cliente"
+          :style="{ '--app-shell-header-color': apariencia.appShellHeaderColor }"
+          @click="abrirFormulario()"
+        >
           <ion-icon :icon="personAddOutline" slot="start" />
           Agregar cliente
         </ion-button>
@@ -450,7 +454,9 @@ import {
 } from '@/composables/useClientes'
 import { formatearFechaCentroamerica } from '@/composables/useFechas'
 import { useOrdenes, type Orden } from '@/composables/useOrdenes'
+import { useApariencia } from '@/composables/useApariencia'
 
+const { apariencia } = useApariencia()
 const clientes = ref<ClienteConEstado[]>([])
 const cargandoClientes = ref(true)
 const mostrarFormulario = ref(false)
@@ -1911,6 +1917,18 @@ h3 {
   --color: #f5f9fc;
   --border-radius: 12px;
   font-weight: 700;
+}
+
+.header-row .btn-agregar-cliente {
+  --background: linear-gradient(
+    135deg,
+    var(--app-shell-header-color, #081a30),
+    color-mix(in srgb, var(--app-shell-header-color, #081a30) 82%, #000000)
+  );
+  --background-hover: color-mix(in srgb, var(--app-shell-header-color, #081a30) 72%, #000000);
+  --background-activated: color-mix(in srgb, var(--app-shell-header-color, #081a30) 64%, #000000);
+  --color: var(--app-shell-header-text-color, #ffffff);
+  --box-shadow: 0 5px 13px color-mix(in srgb, var(--app-shell-header-color, #081a30) 24%, transparent);
 }
 
 .btn-fantasma {

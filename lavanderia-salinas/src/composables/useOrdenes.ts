@@ -9,6 +9,16 @@ import { useTurno } from '@/composables/useTurno'
 export type OrdenEstado = 'pendiente' | 'en_proceso' | 'listo' | 'entregado' | 'cerrada' | 'cancelada' | 'Cerrada-Cancelada'
 export type EstadoPago = 'porCobrar' | 'anticipo' | 'pagado'
 export type MetodoPago = 'efectivo' | 'tarjeta' | 'transferencia'
+export interface TareaAsignadaEnOrdenInput {
+  titulo: string
+  asignadaAId: string
+}
+
+export interface TareaPendienteOrden {
+  id: string
+  titulo: string
+  asignadaA: string
+}
 
 export interface OrdenItem {
   id: string
@@ -553,10 +563,62 @@ const ventaDelDiaTurnoActual = computed(() =>
     return reemplazarOrden(ordenActualizada)
   }
 
+  const asignarTareasAOrden = async (
+    id: string,
+    tareasAsignadas: TareaAsignadaEnOrdenInput[]
+  ) => {
+    const ordenActualizada = await api(`/ordenes/${id}/tareas`, {
+      method: 'POST',
+      body: JSON.stringify({ tareasAsignadas, ...payloadUsuario() })
+    }) as Orden
+
+    return reemplazarOrden(ordenActualizada)
+  }
+
+  const consultarTareasPendientesOrden = async (id: string) => {
+    const respuesta = await api(`/ordenes/${id}/tareas-pendientes`, {
+      method: 'POST',
+      body: JSON.stringify(payloadUsuario())
+    }) as { cantidad?: unknown; tareas?: unknown }
+    const cantidad = Number(respuesta.cantidad)
+    if (!Number.isSafeInteger(cantidad) || cantidad < 0 || !Array.isArray(respuesta.tareas)) {
+      throw new Error('El servidor devolvió una lista inválida de tareas pendientes.')
+    }
+    const tareas: TareaPendienteOrden[] = respuesta.tareas.map((tarea: unknown) => {
+      if (!tarea || typeof tarea !== 'object') {
+        throw new Error('El servidor devolvió una tarea pendiente inválida.')
+      }
+      const datos = tarea as Record<string, unknown>
+      if (
+        typeof datos.id !== 'string' ||
+        typeof datos.titulo !== 'string' ||
+        typeof datos.asignadaA !== 'string' ||
+        !datos.titulo.trim() ||
+        !datos.asignadaA.trim()
+      ) {
+        throw new Error('El servidor devolvió una tarea pendiente incompleta.')
+      }
+      return { id: datos.id, titulo: datos.titulo, asignadaA: datos.asignadaA }
+    })
+    if (cantidad !== tareas.length) {
+      throw new Error('El servidor devolvió un conteo distinto a la lista de tareas pendientes.')
+    }
+    return tareas
+  }
+
   const cambiarEstado = async (
     id: string,
     estado: OrdenEstado,
-    opciones: { cantidadPrendas?: number; notaInterna?: string; fechaEntregado?: string; turnoId?: string } = {}
+    opciones: {
+      cantidadPrendas?: number
+      notaInterna?: string
+      fechaEntregado?: string
+      turnoId?: string
+      tareasAsignadas?: TareaAsignadaEnOrdenInput[]
+      noAsignarTareas?: boolean
+      confirmarTareasPendientes?: boolean
+      motivoConfirmacionTareas?: string
+    } = {}
   ) => {
     const ordenActualizada = await api(`/ordenes/${id}/estado`, {
       method: 'PATCH',
@@ -636,6 +698,8 @@ const ventaDelDiaTurnoActual = computed(() =>
     refrescarOrden,
     actualizarOrden,
     registrarMovimiento,
+    asignarTareasAOrden,
+    consultarTareasPendientesOrden,
     cambiarEstado,
     marcarPago,
     registrarAnticipo,

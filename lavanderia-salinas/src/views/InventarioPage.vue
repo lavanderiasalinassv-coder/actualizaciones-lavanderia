@@ -44,7 +44,7 @@
         </div>
 
         <div class="chips-row">
-          <button class="chip" :class="{ active: filtroCategoria === 'todas' }" @click="filtroCategoria = 'todas'">
+          <button class="chip filtro-todas" :class="{ active: filtroCategoria === 'todas' }" @click="filtroCategoria = 'todas'">
             Todas
           </button>
           <button
@@ -817,6 +817,12 @@ h1 {
   background: #123a66;
   border-color: #123a66;
   color: #f5f9fc;
+}
+
+.chip.active.filtro-todas {
+  background: var(--app-shell-header-color, #123a66);
+  border-color: var(--app-shell-header-color, #123a66);
+  color: var(--app-shell-header-text-color, #f5f9fc);
 }
 
 .grid-productos {

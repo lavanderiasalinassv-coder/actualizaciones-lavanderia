@@ -210,6 +210,7 @@
         <div v-else>
           <div class="filtros-estado">
             <button
+              class="filtro-todas"
               :class="{ activo: filtroVigencia === 'todas' }"
               @click="filtroVigencia = 'todas'"
             >
@@ -323,7 +324,6 @@
                 <span class="talon-etiqueta">BENEFICIO</span>
                 <span class="talon-subtitulo">Tu descuento</span>
                 <strong class="chip-descuento">{{ formatearValorPromocion(promo) }}</strong>
-                <span class="talon-codigo" aria-hidden="true"></span>
                 <span class="talon-folio">PROMO · {{ promo.generarQr ? 'QR' : 'ESPECIAL' }}</span>
                 <span v-if="promo.generarQr" class="talon-qr">CUPÓN QR</span>
               </aside>
@@ -998,6 +998,12 @@ const diasSeleccionadosTexto = computed(() => {
   border-color: #123a66;
 }
 
+.filtros-estado button.activo.filtro-todas {
+  background: var(--app-shell-header-color, #123a66);
+  color: var(--app-shell-header-text-color, #f5f9fc);
+  border-color: var(--app-shell-header-color, #123a66);
+}
+
 /* --- Cards de promociones ------------------------------------------- */
 /* Estructura: cromática navy para la interfaz, acento dorado reservado
    únicamente para señalar que la card es una oferta (chip + brillo). */
@@ -1141,22 +1147,6 @@ const diasSeleccionadosTexto = computed(() => {
   font-size: clamp(1.45rem, 2.5vw, 2rem);
   line-height: 1.1;
   overflow-wrap: anywhere;
-}
-
-.talon-codigo {
-  width: 100%;
-  height: 24px;
-  margin-top: 4px;
-  background: repeating-linear-gradient(
-    90deg,
-    #ffffff 0 2px,
-    transparent 2px 4px,
-    #ffffff 4px 5px,
-    transparent 5px 8px,
-    #ffffff 8px 11px,
-    transparent 11px 13px
-  );
-  opacity: 0.88;
 }
 
 .talon-folio {
