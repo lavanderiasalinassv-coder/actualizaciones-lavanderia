@@ -86,6 +86,7 @@ export interface NotificacionHorario {
   hora: string
   mensaje: string
   minutos?: number
+  programada?: boolean
   leida: boolean
   creadaAt: string
 }
@@ -343,6 +344,13 @@ const combinarFechaHora = combinarFechaHoraCentroamerica
 
 const MIN_MS = 60 * 1000
 const GRACIA_MIN = 1
+const VENTANA_AVISO_FIN_MIN = 5
+export const minutosRestantesAvisoFin = (finMs: number, ahoraMs: number) => {
+  const minutosRestantes = Math.ceil((finMs - ahoraMs) / MIN_MS)
+  return minutosRestantes > 0 && minutosRestantes <= VENTANA_AVISO_FIN_MIN
+    ? minutosRestantes
+    : null
+}
 type SegmentoJornada = NonNullable<RegistroJornada['segmentos']>[number]
 
 const unirTramosConPausaBreve = (segmentos: SegmentoJornada[]) => {
@@ -655,6 +663,43 @@ export function useHorarios() {
     }
   }
 
+  const registrarConexionCompletaDeTurno = (turno: TurnoProgramado) => {
+    if (turno.libre) return null
+    const inicio = combinarFechaHora(turno.fecha, turno.horaInicio).toISOString()
+    const fin = combinarFechaHora(turno.fecha, turno.horaFin).toISOString()
+    const registro = registros.value.find((item) =>
+      item.empleadoId === turno.empleadoId && item.fecha === turno.fecha
+    )
+    if (
+      registro?.pagado ||
+      registro?.horaEntrada ||
+      registro?.horaSalida ||
+      registro?.segmentos?.some((segmento) => !!segmento.inicio)
+    ) return null
+
+    if (registro) {
+      registro.horaEntrada = inicio
+      registro.horaSalida = fin
+      registro.salidaAutomatica = false
+      registro.segmentos = [{ inicio, fin }]
+      delete registro.horasAjustadas
+      return registro
+    }
+
+    const nuevoRegistro: RegistroJornada = {
+      id: generarId(),
+      empleadoId: turno.empleadoId,
+      fecha: turno.fecha,
+      horaEntrada: inicio,
+      horaSalida: fin,
+      pagado: false,
+      salidaAutomatica: false,
+      segmentos: [{ inicio, fin }],
+    }
+    registros.value.push(nuevoRegistro)
+    return nuevoRegistro
+  }
+
   /** Apaga el toggle de salida (permite corregir una marca) */
   const cancelarSalida = (empleadoId: string) => {
     const r = registroDeHoy(empleadoId)
@@ -791,6 +836,123 @@ export function useHorarios() {
     }
   }
 
+  const pausasProgramadasDe = (empleadoId: string) =>
+    notificaciones.value.filter((notificacion) =>
+      notificacion.empleadoId === empleadoId &&
+      notificacion.destinatario === 'usuario' &&
+      notificacion.tipo === 'pausa' &&
+      notificacion.programada &&
+      (notificacion.minutos ?? 0) > 0
+    )
+
+  const pausaProgramadaActivaDe = (empleadoId: string, ahora: Date = new Date()) => {
+    const ahoraMs = ahora.getTime()
+    return pausasProgramadasDe(empleadoId).find((notificacion) => {
+      const inicio = new Date(notificacion.hora).getTime()
+      return Number.isFinite(inicio) &&
+        ahoraMs >= inicio &&
+        ahoraMs < inicio + (notificacion.minutos ?? 0) * MIN_MS
+    }) ?? null
+  }
+
+  const verificarEventosProgramados = (empleadoId: string, ahora: Date = new Date()) => {
+    const ahoraMs = ahora.getTime()
+    let huboCambios = false
+    const programaciones = notificaciones.value.filter((notificacion) =>
+      notificacion.empleadoId === empleadoId &&
+      notificacion.destinatario === 'usuario' &&
+      notificacion.programada &&
+      (notificacion.tipo === 'pausa' || notificacion.tipo === 'salida') &&
+      (notificacion.minutos ?? 0) > 0
+    )
+
+    programaciones.forEach((notificacion) => {
+      const registro = registros.value.find((item) =>
+        item.empleadoId === empleadoId && item.fecha === notificacion.fecha
+      )
+      if (!registro || registro.pagado) return
+
+      const inicio = new Date(notificacion.hora).getTime()
+      if (!Number.isFinite(inicio) || ahoraMs < inicio) return
+      const minutos = notificacion.minutos ?? 0
+      const fin = inicio + minutos * MIN_MS
+      const segmentos = registro.segmentos ?? []
+      registro.segmentos = segmentos
+
+      if (notificacion.tipo === 'salida') {
+        const yaAplicada = segmentos.some((segmento) =>
+          !!segmento.fin &&
+          Math.abs(new Date(segmento.fin).getTime() - inicio) < MIN_MS
+        )
+        if (yaAplicada) return
+
+        const tramoActivo = [...segmentos].reverse().find((segmento) => {
+          const inicioTramo = new Date(segmento.inicio).getTime()
+          const finTramo = segmento.fin ? new Date(segmento.fin).getTime() : Number.POSITIVE_INFINITY
+          return inicioTramo < inicio && finTramo > inicio
+        })
+        if (!tramoActivo) return
+
+        tramoActivo.fin = new Date(inicio).toISOString()
+        registro.horaSalida = tramoActivo.fin
+        registro.salidaAutomatica = false
+        huboCambios = true
+        return
+      }
+
+      const indiceTramoActivo = segmentos.findIndex((segmento) => {
+        const inicioTramo = new Date(segmento.inicio).getTime()
+        const finTramo = segmento.fin ? new Date(segmento.fin).getTime() : Number.POSITIVE_INFINITY
+        return inicioTramo < inicio && finTramo > inicio
+      })
+      let finOriginal: string | null = null
+      let pausaAplicada = segmentos.some((segmento) =>
+        !!segmento.fin &&
+        Math.abs(new Date(segmento.fin).getTime() - inicio) < MIN_MS
+      )
+
+      if (indiceTramoActivo >= 0) {
+        const tramoActivo = segmentos[indiceTramoActivo]
+        finOriginal = tramoActivo.fin
+        tramoActivo.fin = new Date(inicio).toISOString()
+        registro.horaSalida = tramoActivo.fin
+        registro.salidaAutomatica = false
+        pausaAplicada = true
+        huboCambios = true
+      }
+
+      if (ahoraMs < fin || !pausaAplicada) return
+      const hayReconexionDurantePausa = segmentos.some((segmento) => {
+        const inicioTramo = new Date(segmento.inicio).getTime()
+        return inicioTramo > inicio && inicioTramo < fin
+      })
+      const yaReanudada = segmentos.some((segmento) =>
+        new Date(segmento.inicio).getTime() >= fin - MIN_MS
+      )
+      if (hayReconexionDurantePausa || yaReanudada) return
+
+      const tramoPausado = segmentos.find((segmento) =>
+        !!segmento.fin &&
+        Math.abs(new Date(segmento.fin).getTime() - inicio) < MIN_MS
+      )
+      if (!tramoPausado) return
+
+      const finAnterior = finOriginal ? new Date(finOriginal).getTime() : Number.NaN
+      const finReconexion = Number.isFinite(finAnterior) && finAnterior > fin
+        ? finOriginal
+        : null
+      segmentos.push({
+        inicio: new Date(fin).toISOString(),
+        fin: finReconexion,
+      })
+      registro.horaSalida = finReconexion
+      registro.salidaAutomatica = false
+      huboCambios = true
+    })
+
+    return huboCambios
+  }
+
   /* ---------- Puntualidad (llegada tardía / salida temprana) ---------- */
 
   const estadoPuntualidad = (
@@ -827,19 +989,43 @@ export function useHorarios() {
         ? [{ inicio: r.horaEntrada, fin: r.horaSalida }]
         : []
     const segmentosContinuos = unirTramosConPausaBreve(segmentos)
+    const turno = turnos.value.find((t) => t.empleadoId === r.empleadoId && t.fecha === r.fecha)
+    const finTurno = turno && !turno.libre && !turno.horasExtra
+      ? combinarFechaHora(turno.fecha, turno.horaFin)
+      : null
+    const inicioAlmuerzo = turno && !turno.libre && turno.horaAlmuerzoInicio && turno.horaAlmuerzoFin
+      ? combinarFechaHora(turno.fecha, turno.horaAlmuerzoInicio)
+      : null
+    const finAlmuerzo = turno && !turno.libre && turno.horaAlmuerzoInicio && turno.horaAlmuerzoFin
+      ? combinarFechaHora(turno.fecha, turno.horaAlmuerzoFin)
+      : null
+    const inicioTurno = turno && !turno.libre
+      ? combinarFechaHora(turno.fecha, turno.horaInicio)
+      : null
+    const finTurnoProgramado = turno && !turno.libre
+      ? combinarFechaHora(turno.fecha, turno.horaFin)
+      : null
+    const inicioAlmuerzoMs = inicioAlmuerzo && inicioTurno && finTurnoProgramado &&
+      inicioAlmuerzo < finTurnoProgramado
+      ? Math.max(inicioAlmuerzo.getTime(), inicioTurno.getTime())
+      : null
+    const finAlmuerzoMs = finAlmuerzo && finTurnoProgramado && inicioAlmuerzoMs !== null
+      ? Math.min(finAlmuerzo.getTime(), finTurnoProgramado.getTime())
+      : null
 
     return segmentosContinuos.reduce((total, segmento) => {
       const inicio = new Date(segmento.inicio)
-      const turno = turnos.value.find((t) => t.empleadoId === r.empleadoId && t.fecha === r.fecha)
-      const finTurno = turno && !turno.libre && !turno.horasExtra
-        ? combinarFechaHora(turno.fecha, turno.horaFin)
-        : null
       const finSegmento = segmento.fin ? new Date(segmento.fin) : hasta
       const fin = finTurno && !Number.isNaN(finTurno.getTime()) && finTurno < finSegmento
         ? finTurno
         : finSegmento
       const ms = fin.getTime() - inicio.getTime()
-      return total + Math.max(ms / 1000 / 60 / 60, 0)
+      const almuerzoConectadoMs = finAlmuerzoMs !== null &&
+        inicioAlmuerzoMs !== null &&
+        finAlmuerzoMs > inicioAlmuerzoMs
+        ? Math.max(0, Math.min(fin.getTime(), finAlmuerzoMs) - Math.max(inicio.getTime(), inicioAlmuerzoMs))
+        : 0
+      return total + Math.max(ms - almuerzoConectadoMs, 0) / 1000 / 60 / 60
     }, 0)
   }
 
@@ -969,12 +1155,16 @@ export function useHorarios() {
     cancelarEntrada,
     registrarSalida,
     cancelarSalida,
+    registrarConexionCompletaDeTurno,
     registrosDeHoyTodos,
 
     // ventana de marcaje / auto-cierre
     ventanaEntrada,
     turnoSigueVigente,
     verificarAutoSalida,
+    pausasProgramadasDe,
+    pausaProgramadaActivaDe,
+    verificarEventosProgramados,
 
     // puntualidad
     estadoPuntualidad,

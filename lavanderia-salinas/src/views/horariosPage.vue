@@ -262,6 +262,13 @@
                         <label><span>Entrada</span><input v-model="horarioIndividual.horaInicio" type="time" class="input-select" /></label>
                         <label><span>Salida</span><input v-model="horarioIndividual.horaFin" type="time" class="input-select" /></label>
                       </div>
+                      <div class="dia-modal-grid">
+                        <label><span>Inicio de almuerzo</span><input v-model="horarioIndividual.horaAlmuerzoInicio" type="time" class="input-select" /></label>
+                        <label><span>Fin de almuerzo</span><input v-model="horarioIndividual.horaAlmuerzoFin" type="time" class="input-select" /></label>
+                      </div>
+                      <p v-if="!esAlmuerzoValido(horarioIndividual.horaInicio, horarioIndividual.horaFin, horarioIndividual.horaAlmuerzoInicio, horarioIndividual.horaAlmuerzoFin)" class="horario-individual-error">
+                        El almuerzo debe quedar dentro del turno y tener una hora de inicio anterior a la hora de fin.
+                      </p>
 
                       <p v-if="errorHorarioIndividual" class="horario-individual-error">{{ errorHorarioIndividual }}</p>
                       <div class="modal-botones">
@@ -330,6 +337,15 @@
               </button>
             </div>
 
+            <div v-if="vistaCalendario === 'semana'" class="calendario-mes-navegacion calendario-semana-navegacion">
+              <button class="calendario-flecha semana-anterior" type="button" aria-label="Semana anterior" @click="semanaUsuarioOffset--">Anterior</button>
+              <div class="calendario-semana-centro">
+                <strong>{{ rangoSemanaUsuario }}</strong>
+                <button class="calendario-flecha" type="button" :disabled="semanaUsuarioOffset === 0" @click="semanaUsuarioOffset = 0">Hoy</button>
+              </div>
+              <button class="calendario-flecha semana-siguiente" type="button" aria-label="Semana siguiente" @click="semanaUsuarioOffset++">Siguiente</button>
+            </div>
+
             <div v-if="vistaCalendario === 'semana'" class="usuario-semana-scroll">
               <div class="usuario-semana-calendario">
                 <div class="usuario-semana-cabecera">
@@ -351,8 +367,15 @@
                         <small>Hora inicio</small>
                         <strong>{{ dia.turno.horaInicio }}</strong>
                       </span>
+                      <span
+                        v-if="dia.turno.horaAlmuerzoInicio && dia.turno.horaAlmuerzoFin"
+                        class="usuario-semana-turno-almuerzo"
+                      >
+                        <small>Almuerzo</small>
+                        <strong>{{ dia.turno.horaAlmuerzoInicio }}–{{ dia.turno.horaAlmuerzoFin }}</strong>
+                      </span>
                       <span class="usuario-semana-turno-hora">
-                        <small>Hora fin</small>
+                        <small>Hora salida</small>
                         <strong>{{ dia.turno.horaFin }}</strong>
                       </span>
                     </div>
@@ -403,6 +426,15 @@
                         <span class="usuario-semana-segmento retraso" :style="{ height: `${dia.progreso.retraso}%` }" aria-hidden="true"></span>
                         <span class="usuario-semana-segmento pasado" :style="{ height: `${dia.progreso.pasado}%` }" aria-hidden="true"></span>
                         <span class="usuario-semana-segmento restante" :style="{ height: `${dia.progreso.restante}%` }" aria-hidden="true"></span>
+                        <div
+                          v-if="dia.almuerzo"
+                          class="usuario-semana-almuerzo"
+                          :style="{ top: `${dia.almuerzo.top}%`, height: `${dia.almuerzo.alto}%` }"
+                          :title="`Almuerzo ${dia.almuerzo.horaInicio}–${dia.almuerzo.horaFin}`"
+                          :aria-label="`Almuerzo de ${dia.almuerzo.horaInicio} a ${dia.almuerzo.horaFin}`"
+                        >
+                          <span>Almuerzo · {{ dia.almuerzo.horaInicio }}–{{ dia.almuerzo.horaFin }}</span>
+                        </div>
                         <button
                           v-for="incidencia in dia.progreso.incidencias"
                           :key="`${incidencia.tipo}-${incidencia.inicio}`"
@@ -437,7 +469,7 @@
                 <span><i class="pasado"></i>Transcurrido</span>
                 <span><i class="retraso"></i>Tarde / salida temprana / falta</span>
                 <span><i class="pausado"></i>Pausado</span>
-                <span><i class="administracion"></i>Administrador: sin seguimiento</span>
+                <span><i class="almuerzo"></i>Almuerzo</span>
                 <button class="usuario-semana-ayuda" type="button" aria-label="Ayuda sobre los colores del calendario" @click="abrirAyudaSemana">
                   ?
                 </button>
@@ -623,6 +655,16 @@
               <input v-model="plantillaRapida.horaFin" type="time" :disabled="plantillaRapida.libre" class="input-select" />
             </label>
           </div>
+          <div class="dia-modal-grid">
+            <label>
+              <span>Inicio de almuerzo</span>
+              <input v-model="plantillaRapida.horaAlmuerzoInicio" type="time" :disabled="plantillaRapida.libre" class="input-select" />
+            </label>
+            <label>
+              <span>Fin de almuerzo</span>
+              <input v-model="plantillaRapida.horaAlmuerzoFin" type="time" :disabled="plantillaRapida.libre" class="input-select" />
+            </label>
+          </div>
 
           <label class="plantilla-rapida-libre">
             <input v-model="plantillaRapida.libre" type="checkbox" />
@@ -688,8 +730,24 @@
                 <input v-model="dia.horaFin" type="time" :disabled="dia.libre" class="input-select" />
               </label>
             </div>
+            <div v-if="!dia.pasado" class="dia-modal-grid">
+              <label>
+                <span>Inicio de almuerzo</span>
+                <input v-model="dia.horaAlmuerzoInicio" type="time" :disabled="dia.libre" class="input-select" />
+              </label>
+              <label>
+                <span>Fin de almuerzo</span>
+                <input v-model="dia.horaAlmuerzoFin" type="time" :disabled="dia.libre" class="input-select" />
+              </label>
+            </div>
+            <p
+              v-if="!dia.pasado && !dia.libre && !esAlmuerzoValido(dia.horaInicio, dia.horaFin, dia.horaAlmuerzoInicio, dia.horaAlmuerzoFin)"
+              class="horario-individual-error"
+            >
+              El almuerzo debe quedar dentro del turno y tener una hora de inicio anterior a la hora de fin.
+            </p>
 
-            <div v-else class="dia-modal-bloqueado-texto">
+            <div v-if="dia.pasado" class="dia-modal-bloqueado-texto">
               No se puede editar el horario de un día que ya pasó.
             </div>
 
@@ -743,6 +801,22 @@
               <input v-model="turnoEditando.horaFin" type="time" class="input-select" />
             </label>
           </div>
+          <div v-if="!turnoEditando.libre" class="dia-modal-grid">
+            <label>
+              <span>Inicio de almuerzo</span>
+              <input v-model="turnoEditando.horaAlmuerzoInicio" type="time" class="input-select" />
+            </label>
+            <label>
+              <span>Fin de almuerzo</span>
+              <input v-model="turnoEditando.horaAlmuerzoFin" type="time" class="input-select" />
+            </label>
+          </div>
+          <p
+            v-if="!turnoEditando.libre && !esAlmuerzoValido(turnoEditando.horaInicio, turnoEditando.horaFin, turnoEditando.horaAlmuerzoInicio, turnoEditando.horaAlmuerzoFin)"
+            class="horario-individual-error"
+          >
+            El almuerzo debe quedar dentro del turno y tener una hora de inicio anterior a la hora de fin.
+          </p>
 
           <div class="modal-botones editar-turno-botones">
             <ion-button class="btn-eliminar-turno" @click="eliminarTurnoDesdeModal">
@@ -959,6 +1033,10 @@
                           {{
                             n.tipo === 'falto'
                               ? 'Faltó'
+                              : n.tipo === 'almuerzo'
+                                ? `Almuerzo ${formatearMinutosComoHoras(n.minutos ?? 0)}`
+                                : n.tipo === 'salida_temprana'
+                                  ? `Salida temprana ${formatearMinutosComoHoras(n.minutos ?? 0)}`
                               : n.tipo === 'entrada_tarde'
                               ? n.minutos
                                 ? `Tarde ${formatearMinutosComoHoras(n.minutos)}`
@@ -1030,7 +1108,7 @@
         <div class="evento-edicion-campos">
           <label v-if="modoEditorEvento === 'agregar'">
             <span>Empleado</span>
-            <select v-model="eventoEmpleadoId" class="input-select" @change="errorEditorEvento = ''">
+            <select v-model="eventoEmpleadoId" class="input-select" @change="alCambiarEmpleadoEditorEvento">
               <option value="">Seleccionar empleado</option>
               <option v-for="empleado in empleadosConJornadaEvento" :key="empleado.id" :value="empleado.id">
                 {{ empleado.nombre }}
@@ -1039,43 +1117,75 @@
           </label>
           <label v-if="modoEditorEvento === 'agregar'">
             <span>Fecha</span>
-            <input v-model="eventoFecha" type="date" :max="fechaDeHoy" class="input-select" @input="errorEditorEvento = ''" />
+            <input
+              v-model="eventoFecha"
+              type="date"
+              :max="tipoEditorEvento === 'almuerzo' || tipoEditorEvento === 'pausa' || tipoEditorEvento === 'salida_temprana' ? undefined : fechaDeHoy"
+              class="input-select"
+              @input="errorEditorEvento = ''"
+            />
           </label>
           <label v-if="modoEditorEvento === 'agregar'">
             <span>Tipo de evento</span>
-            <select v-model="tipoEditorEvento" class="input-select" @change="errorEditorEvento = ''">
+            <select v-model="tipoEditorEvento" class="input-select" @change="alCambiarTipoEditorEvento">
               <option value="entrada_tarde">Tardanza</option>
               <option value="pausa">Pausa</option>
+              <option value="almuerzo">Almuerzo</option>
+              <option value="salida_temprana">Salida temprana</option>
               <option value="falto">Faltó</option>
             </select>
           </label>
           <label v-if="tipoEditorEvento !== 'falto'">
-            <span>{{ tipoEditorEvento === 'entrada_tarde' ? 'Hora de entrada' : 'Inicio de pausa' }}</span>
+            <span>{{ tipoEditorEvento === 'entrada_tarde' ? 'Inicio del turno (fijo)' : tipoEditorEvento === 'salida_temprana' ? 'Hora de salida calculada' : tipoEditorEvento === 'almuerzo' ? 'Inicio del almuerzo' : tipoEditorEvento === 'salida' ? 'Hora de salida' : tipoEditorEvento === 'reanudacion' ? 'Hora de reanudación' : 'Inicio de pausa' }}</span>
             <input
+              v-if="tipoEditorEvento === 'entrada_tarde'"
+              :value="horaInicioTurnoEditor"
+              type="time"
+              class="input-select"
+              disabled
+            />
+            <input
+              v-else-if="tipoEditorEvento === 'salida_temprana'"
+              :value="horaSalidaTempranaEditor"
+              type="time"
+              class="input-select"
+              disabled
+            />
+            <input
+              v-else
               v-model="horaEditorEvento"
               type="time"
               class="input-select"
-              :disabled="modoEditorEvento === 'editar' && tipoEditorEvento === 'pausa'"
+              :disabled="modoEditorEvento === 'editar' && tipoEditorEvento === 'pausa' && !eventoSeleccionado?.programada"
               @input="errorEditorEvento = ''"
             />
           </label>
-          <label v-if="tipoEditorEvento === 'pausa'">
-            <span>Duración de pausa (minutos)</span>
-            <input
-              v-model.number="duracionEditorEvento"
-              type="number"
-              min="1"
-              step="1"
-              class="input-select"
-              @input="errorEditorEvento = ''"
-            />
+          <label v-if="tipoEditorEvento !== 'falto' && tipoEditorEvento !== 'salida' && tipoEditorEvento !== 'reanudacion'">
+            <span>Duración de {{ tipoEditorEvento === 'entrada_tarde' ? 'tardanza' : tipoEditorEvento === 'salida_temprana' ? 'salida temprana' : tipoEditorEvento === 'almuerzo' ? 'almuerzo' : 'pausa' }}</span>
+            <div class="evento-duracion-control">
+              <input
+                v-model.number="duracionEditorValor"
+                type="number"
+                :min="unidadDuracionEditor === 'horas' ? 0.02 : 1"
+                :step="unidadDuracionEditor === 'horas' ? 0.01 : 1"
+                class="input-select"
+                @input="errorEditorEvento = ''"
+              />
+              <select v-model="unidadDuracionEditor" class="input-select" @change="errorEditorEvento = ''">
+                <option value="minutos">Minutos</option>
+                <option value="horas">Horas</option>
+              </select>
+            </div>
           </label>
           <p v-if="tipoEditorEvento === 'falto'" class="horario-individual-ayuda evento-edicion-resumen">
-            {{ modoEditorEvento === 'agregar' ? 'El turno completo se marcará como falta y aparecerá en rojo.' : 'El turno completo está marcado como falta.' }}
+            {{ modoEditorEvento === 'agregar' ? 'El turno completo se marcará como falta y aparecerá en rojo.' : 'Al quitar la falta, el turno completo se registrará como conexión y aparecerá en gris.' }}
           </p>
           <p v-else-if="tipoEditorEvento === 'entrada_tarde'" class="horario-individual-ayuda evento-edicion-resumen">
-            Tardanza calculada: {{ formatearMinutosComoHoras(minutosTardanzaEditor) }}.
-            La tardanza puede reducirse hasta 1 minuto; usa «Eliminar evento» para quitarla.
+            La tardanza se calcula desde el inicio programado del turno: {{ formatearMinutosComoHoras(duracionEditorMinutos) }}.
+            Puedes ajustar la tardanza desde el inicio del turno; usa «Eliminar evento» para quitarla.
+          </p>
+          <p v-if="tipoEditorEvento === 'salida_temprana'" class="horario-individual-ayuda evento-edicion-resumen">
+            La salida se calcula hacia atrás desde el fin del turno. El tramo hasta esa hora se marca en rojo y no suma tiempo pagado.
           </p>
           <p v-if="tipoEditorEvento === 'pausa' && modoEditorEvento === 'editar'" class="horario-individual-ayuda evento-edicion-resumen">
             Puedes reducir la pausa hasta 1 minuto; usa «Eliminar evento» para unir los tramos conectados.
@@ -1097,7 +1207,7 @@
             @click="eliminarEvento"
           >
             <ion-icon slot="start" :icon="trashOutline" aria-hidden="true" />
-            {{ guardandoEvento ? 'Eliminando...' : 'Eliminar evento' }}
+            {{ guardandoEvento ? 'Guardando...' : tipoEditorEvento === 'falto' ? 'Quitar falta y contar conexión' : 'Eliminar evento' }}
           </ion-button>
           <ion-button class="evento-editor-cancelar" @click="cerrarEditorEvento">
             Cancelar
@@ -1248,7 +1358,7 @@
             <div class="modal-header-icon"><ion-icon :icon="calendarClearOutline" /></div>
             <div>
               <p class="modal-titulo">Calabrio</p>
-              <p class="modal-subtitulo">Toca una incidencia para editarla o una conexión para agregar una pausa.</p>
+              <p class="modal-subtitulo">Toca una conexión para agregar una pausa, o un área verde o gris para programar almuerzo.</p>
             </div>
           </div>
           <button class="modal-cerrar" type="button" aria-label="Cerrar horario del personal" @click="cerrarHorarioPersonalAdmin">
@@ -1294,8 +1404,15 @@
                       <small>Hora inicio</small>
                       <strong>{{ dia.turno.horaInicio }}</strong>
                     </span>
+                    <span
+                      v-if="dia.turno.horaAlmuerzoInicio && dia.turno.horaAlmuerzoFin"
+                      class="usuario-semana-turno-almuerzo"
+                    >
+                      <small>Almuerzo</small>
+                      <strong>{{ dia.turno.horaAlmuerzoInicio }}–{{ dia.turno.horaAlmuerzoFin }}</strong>
+                    </span>
                     <span class="usuario-semana-turno-hora">
-                      <small>Hora fin</small>
+                      <small>Hora salida</small>
                       <strong>{{ dia.turno.horaFin }}</strong>
                     </span>
                   </div>
@@ -1339,10 +1456,27 @@
                       class="usuario-semana-progreso"
                       :class="{ 'sin-control-asistencia': dia.progreso.sinControlAsistencia }"
                       :aria-label="dia.progreso.estado"
+                      @click="abrirAgregarAlmuerzoEnCalabrio($event, dia.fecha, dia.turno)"
                     >
                       <span class="usuario-semana-segmento retraso" :style="{ height: `${dia.progreso.retraso}%` }" aria-hidden="true"></span>
                       <span class="usuario-semana-segmento pasado" :style="{ height: `${dia.progreso.pasado}%` }" aria-hidden="true"></span>
-                      <span class="usuario-semana-segmento restante" :style="{ height: `${dia.progreso.restante}%` }" aria-hidden="true"></span>
+                      <span
+                        class="usuario-semana-segmento restante"
+                        :style="{ height: `${dia.progreso.restante}%` }"
+                        aria-hidden="true"
+                        @click.stop="abrirAgregarEventoEnZonaRestante($event, dia.fecha, dia.turno)"
+                      ></span>
+                      <button
+                        v-if="dia.almuerzo"
+                        type="button"
+                        class="usuario-semana-almuerzo usuario-semana-almuerzo-button"
+                        :style="{ top: `${dia.almuerzo.top}%`, height: `${dia.almuerzo.alto}%` }"
+                        :title="`Almuerzo ${dia.almuerzo.horaInicio}–${dia.almuerzo.horaFin}`"
+                        :aria-label="`Editar almuerzo de ${dia.almuerzo.horaInicio} a ${dia.almuerzo.horaFin}`"
+                        @click.stop="abrirAlmuerzoDesdeCalabrio(empleadoCalendarioAdminId, dia.fecha)"
+                      >
+                        <span>Almuerzo · {{ dia.almuerzo.horaInicio }}–{{ dia.almuerzo.horaFin }}</span>
+                      </button>
                       <button
                         v-for="tramo in dia.tramosConectados"
                         :key="tramo.id"
@@ -1384,6 +1518,7 @@
               <span><i class="pasado"></i>Transcurrido</span>
               <span><i class="retraso"></i>Tarde / salida temprana / falta</span>
               <span><i class="pausado"></i>Pausado</span>
+              <span><i class="almuerzo"></i>Almuerzo · no pagado</span>
               <span><i class="administracion"></i>Administrador: sin seguimiento</span>
               <button class="usuario-semana-ayuda" type="button" aria-label="Ayuda sobre los colores del calendario" @click="abrirAyudaSemana">?</button>
             </div>
@@ -1496,6 +1631,7 @@ const {
   salidaMarcada,
   registrarEntrada,
   registrarSalida,
+  registrarConexionCompletaDeTurno,
   ventanaEntrada,
   turnoSigueVigente,
   horasConectadasDeRegistro,
@@ -1517,7 +1653,6 @@ const {
   turnoDeHoyDe,
   proximoTurnoDe,
   turnosDeFecha,
-  turnosSemanaDe,
   todosLosTurnosFuturos,
   notificaciones,
   formatearHora,
@@ -1586,6 +1721,7 @@ const fechaDeHoy = fechaHoyCentroamerica()
 const fechaCalendarioAdmin = ref(fechaDeHoy)
 const vistaCalendario = ref<'semana' | 'mes'>('semana')
 const semanaAdminOffset = ref(0)
+const semanaUsuarioOffset = ref(0)
 const mostrarModalHorarioPersonalAdmin = ref(false)
 const empleadoCalendarioAdminId = ref('')
 const semanaAdminPersonaOffset = ref(0)
@@ -1642,7 +1778,7 @@ const abrirSelectorFechaReporte = () => {
 const busquedaConexion = ref('')
 const estadoConexionActivo = ref<boolean | null>(null)
 const busquedaEventos = ref('')
-const tipoEventoActivo = ref<'entrada_tarde' | 'reanudacion' | 'salida' | 'pausa' | 'falto' | null>(null)
+const tipoEventoActivo = ref<'entrada_tarde' | 'reanudacion' | 'salida' | 'salida_temprana' | 'pausa' | 'almuerzo' | 'falto' | null>(null)
 const filtrosEstadoConexion = [
   { estado: true, etiqueta: 'Tarde', clase: 'tarde' },
   { estado: false, etiqueta: 'A tiempo', clase: 'reanudacion' },
@@ -1651,7 +1787,9 @@ const filtrosTipoEvento = [
   { tipo: 'entrada_tarde', etiqueta: 'Tarde', clase: 'tarde' },
   { tipo: 'reanudacion', etiqueta: 'Reanudación', clase: 'reanudacion' },
   { tipo: 'salida', etiqueta: 'Salida', clase: 'salida' },
+  { tipo: 'salida_temprana', etiqueta: 'Salida temprana', clase: 'salida' },
   { tipo: 'pausa', etiqueta: 'Pausa', clase: 'pausa' },
+  { tipo: 'almuerzo', etiqueta: 'Almuerzo', clase: 'almuerzo' },
   { tipo: 'falto', etiqueta: 'Faltó', clase: 'tarde' },
 ] as const
 const empleadoHorarioId = ref('')
@@ -1876,7 +2014,15 @@ const limpiarSeleccionDias = () => {
 const puedeAplicarPlantilla = computed(() => {
   if (diasSeleccionados.value.length === 0) return false
   if (plantillaRapida.libre) return true
-  return !!plantillaRapida.horaInicio && !!plantillaRapida.horaFin && plantillaRapida.horaFin > plantillaRapida.horaInicio
+  return !!plantillaRapida.horaInicio &&
+    !!plantillaRapida.horaFin &&
+    plantillaRapida.horaFin > plantillaRapida.horaInicio &&
+    esAlmuerzoValido(
+      plantillaRapida.horaInicio,
+      plantillaRapida.horaFin,
+      plantillaRapida.horaAlmuerzoInicio,
+      plantillaRapida.horaAlmuerzoFin
+    )
 })
 
 const aplicarPlantillaADias = () => {
@@ -1912,6 +2058,19 @@ const formatearHora12 = (horaTexto: string | null | undefined) => {
   return `${hora12}:${String(m).padStart(2, '0')} ${periodo}`
 }
 
+const esAlmuerzoValido = (
+  horaInicio: string,
+  horaFin: string,
+  horaAlmuerzoInicio: string,
+  horaAlmuerzoFin: string
+) =>
+  (!horaAlmuerzoInicio && !horaAlmuerzoFin) ||
+  (!!horaAlmuerzoInicio &&
+    !!horaAlmuerzoFin &&
+    horaAlmuerzoInicio >= horaInicio &&
+    horaAlmuerzoFin <= horaFin &&
+    horaAlmuerzoFin > horaAlmuerzoInicio)
+
 const abrirModalHorario = async () => {
   empleadoHorarioId.value = ''
   semanaInicioHorario.value = fechaDeHoy
@@ -1936,7 +2095,10 @@ const puedeGuardarHorario = computed(() => {
   return planSemanaHorario.value.every((dia) => {
     if (dia.pasado) return true // los pasados no bloquean el guardado, se ignoran
     if (dia.libre) return true
-    return !!dia.horaInicio && !!dia.horaFin && dia.horaFin > dia.horaInicio
+    return !!dia.horaInicio &&
+      !!dia.horaFin &&
+      dia.horaFin > dia.horaInicio &&
+      esAlmuerzoValido(dia.horaInicio, dia.horaFin, dia.horaAlmuerzoInicio, dia.horaAlmuerzoFin)
   })
 })
 
@@ -2001,7 +2163,13 @@ const puedeGuardarHorarioIndividual = computed(() => {
     !!horario.fecha &&
     !!horario.horaInicio &&
     !!horario.horaFin &&
-    horario.horaFin > horario.horaInicio
+    horario.horaFin > horario.horaInicio &&
+    esAlmuerzoValido(
+      horario.horaInicio,
+      horario.horaFin,
+      horario.horaAlmuerzoInicio,
+      horario.horaAlmuerzoFin
+    )
 })
 
 const guardarHorarioIndividual = async () => {
@@ -2015,8 +2183,8 @@ const guardarHorarioIndividual = async () => {
     fecha: horario.fecha,
     horaInicio: horario.horaInicio,
     horaFin: horario.horaFin,
-    horaAlmuerzoInicio: null,
-    horaAlmuerzoFin: null,
+    horaAlmuerzoInicio: horario.horaAlmuerzoInicio || null,
+    horaAlmuerzoFin: horario.horaAlmuerzoFin || null,
     libre: false,
     horasExtra: false,
     nota: 'Horario individual',
@@ -2072,7 +2240,15 @@ const cerrarModalEditarTurno = () => {
 const puedeGuardarEdicionTurno = computed(() => {
   if (!turnoEditando.value) return false
   if (turnoEditando.value.libre) return true
-  return !!turnoEditando.value.horaInicio && !!turnoEditando.value.horaFin && turnoEditando.value.horaFin > turnoEditando.value.horaInicio
+  return !!turnoEditando.value.horaInicio &&
+    !!turnoEditando.value.horaFin &&
+    turnoEditando.value.horaFin > turnoEditando.value.horaInicio &&
+    esAlmuerzoValido(
+      turnoEditando.value.horaInicio,
+      turnoEditando.value.horaFin,
+      turnoEditando.value.horaAlmuerzoInicio,
+      turnoEditando.value.horaAlmuerzoFin
+    )
 })
 
 const guardarEdicionTurno = async () => {
@@ -2230,16 +2406,39 @@ const proximoTurno = computed(() =>
   empleadoActivo.value ? proximoTurnoDe(empleadoActivo.value.id).value : null
 )
 
-const semanaUsuario = computed(() =>
-  empleadoActivo.value ? turnosSemanaDe(empleadoActivo.value.id).value : []
-)
+const semanaUsuario = computed(() => {
+  if (!empleadoActivo.value) return []
+  const lunes = new Date(`${fechaDeHoy}T00:00:00`)
+  const diaSemana = lunes.getDay()
+  lunes.setDate(lunes.getDate() + (diaSemana === 0 ? -6 : 1 - diaSemana) + semanaUsuarioOffset.value * 7)
+  return Array.from({ length: 7 }, (_, indice) => {
+    const fechaDia = new Date(lunes)
+    fechaDia.setDate(lunes.getDate() + indice)
+    const fecha = formatearFechaLocal(fechaDia)
+    return {
+      fecha,
+      turno: turnos.value.find((turno) =>
+        turno.empleadoId === empleadoActivo.value?.id && turno.fecha === fecha
+      ) ?? null,
+    }
+  })
+})
+const rangoSemanaUsuario = computed(() => {
+  if (semanaUsuario.value.length !== 7) return ''
+  return `${formatearFecha(semanaUsuario.value[0].fecha)} – ${formatearFecha(semanaUsuario.value[6].fecha)}`
+})
 
 const horaEnDecimal = (hora: string) => {
   const [horas, minutos] = hora.split(':').map(Number)
   return horas + minutos / 60
 }
 
-const formatearHoraCalendario = (hora: number) => `${String(hora).padStart(2, '0')}:00`
+const formatearHoraCalendario = (hora: number) => {
+  const minutosTotales = Math.round(hora * 60)
+  const horas = Math.floor(minutosTotales / 60)
+  const minutos = minutosTotales % 60
+  return `${String(horas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}`
+}
 
 const formatearHoraIncidencia = (marca: number) =>
   new Intl.DateTimeFormat('es-SV', {
@@ -2464,6 +2663,41 @@ const progresoTurnoFecha = (
     }
   }
 
+  if (!falto) {
+    notificacionesAdmin.value
+      .filter((notificacion) =>
+        notificacion.empleadoId === empleadoId &&
+        notificacion.fecha === fecha &&
+        notificacion.programada &&
+        (notificacion.tipo === 'pausa' || notificacion.tipo === 'salida') &&
+        (notificacion.minutos ?? 0) > 0
+      )
+      .forEach((notificacion) => {
+        const inicioEvento = new Date(notificacion.hora).getTime()
+        const finEvento = notificacion.tipo === 'pausa'
+          ? inicioEvento + (notificacion.minutos ?? 0) * 60_000
+          : fin
+        const tipoIncidencia = notificacion.tipo === 'pausa' ? 'pausado' : 'salida-temprana'
+        const existente = incidencias.find((incidencia) =>
+          incidencia.tipo === tipoIncidencia &&
+          Math.abs(incidencia.inicio - inicioEvento) < UMBRAL_PAUSA_MS
+        )
+        if (existente) {
+          if (finEvento > existente.fin) {
+            existente.fin = Math.min(fin, finEvento)
+            existente.alto = ((existente.fin - existente.inicio) / duracion) * 100
+          }
+          return
+        }
+        agregarIncidencia(
+          tipoIncidencia,
+          inicioEvento,
+          finEvento,
+          notificacion.tipo === 'pausa' ? 'Pausa programada' : 'Salida temprana'
+        )
+      })
+  }
+
   const estado = falto
     ? 'Faltó'
     : incidencias.some((incidencia) => incidencia.tipo === 'salida-temprana')
@@ -2540,6 +2774,28 @@ const tramosConectadosCalendario = (
   })
 }
 
+const posicionAlmuerzoCalendario = (turno: TurnoProgramado | null) => {
+  if (!turno || turno.libre || !turno.horaAlmuerzoInicio || !turno.horaAlmuerzoFin) return null
+  const inicioTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio).getTime()
+  const finTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+  const inicioAlmuerzo = Math.max(
+    inicioTurno,
+    combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoInicio).getTime()
+  )
+  const finAlmuerzo = Math.min(
+    finTurno,
+    combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoFin).getTime()
+  )
+  const duracionTurno = finTurno - inicioTurno
+  if (duracionTurno <= 0 || finAlmuerzo <= inicioAlmuerzo) return null
+  return {
+    top: ((inicioAlmuerzo - inicioTurno) / duracionTurno) * 100,
+    alto: ((finAlmuerzo - inicioAlmuerzo) / duracionTurno) * 100,
+    horaInicio: turno.horaAlmuerzoInicio,
+    horaFin: turno.horaAlmuerzoFin,
+  }
+}
+
 const calcularRangoHorarioSemana = (dias: Array<{ turno: TurnoProgramado | null }>) => {
   const horarios = dias.flatMap(({ turno }) =>
     turno && !turno.libre
@@ -2551,7 +2807,7 @@ const calcularRangoHorarioSemana = (dias: Array<{ turno: TurnoProgramado | null 
     return {
       inicio: 6,
       duracion: 16,
-      marcas: Array.from({ length: 16 }, (_, index) => index + 6),
+      marcas: Array.from({ length: 32 }, (_, index) => 6 + index / 2),
     }
   }
 
@@ -2568,7 +2824,7 @@ const calcularRangoHorarioSemana = (dias: Array<{ turno: TurnoProgramado | null 
   return {
     inicio,
     duracion,
-    marcas: Array.from({ length: duracion }, (_, index) => index + inicio),
+    marcas: Array.from({ length: duracion * 2 }, (_, index) => inicio + index / 2),
   }
 }
 
@@ -2591,6 +2847,7 @@ const calendarioSemanaUsuario = computed(() =>
     ...dia,
     progreso: dia.turno ? progresoTurnoFecha(dia.fecha, dia.turno) : null,
     posicion: dia.turno && !dia.turno.libre ? posicionTurnoSemana(dia.turno) : null,
+    almuerzo: posicionAlmuerzoCalendario(dia.turno),
   }))
 )
 
@@ -2628,6 +2885,7 @@ const calendarioAdminPersonaSemana = computed(() =>
     posicion: dia.turno && !dia.turno.libre
       ? posicionTurnoSemana(dia.turno, rangoHorarioAdminPersona.value)
       : null,
+    almuerzo: posicionAlmuerzoCalendario(dia.turno),
     tramosConectados: tramosConectadosCalendario(dia.fecha, dia.turno, empleadoCalendarioAdminId.value),
   }))
 )
@@ -2769,9 +3027,10 @@ type EventoJornadaModal = Pick<
   NotificacionHorario,
   'id' | 'empleadoId' | 'empleadoNombre' | 'fecha' | 'hora' | 'mensaje' | 'minutos' | 'creadaAt'
 > & {
-  tipo: NotificacionHorario['tipo'] | 'falto'
+  tipo: NotificacionHorario['tipo'] | 'falto' | 'almuerzo' | 'salida_temprana'
+  programada?: boolean
 }
-type TipoEventoEditable = 'entrada_tarde' | 'pausa' | 'falto'
+type TipoEventoEditable = 'entrada_tarde' | 'salida' | 'reanudacion' | 'pausa' | 'falto' | 'almuerzo' | 'salida_temprana'
 
 const mostrarEditorEvento = ref(false)
 const modoEditorEvento = ref<'agregar' | 'editar'>('agregar')
@@ -2781,6 +3040,18 @@ const eventoFecha = ref(fechaDeHoy)
 const tipoEditorEvento = ref<TipoEventoEditable>('entrada_tarde')
 const horaEditorEvento = ref('')
 const duracionEditorEvento = ref(0)
+const unidadDuracionEditor = ref<'minutos' | 'horas'>('minutos')
+const duracionEditorValor = computed({
+  get: () => unidadDuracionEditor.value === 'horas'
+    ? duracionEditorEvento.value / 60
+    : duracionEditorEvento.value,
+  set: (valor: number) => {
+    duracionEditorEvento.value = Number.isFinite(valor)
+      ? Math.max(0, Math.round(valor * (unidadDuracionEditor.value === 'horas' ? 60 : 1)))
+      : 0
+  },
+})
+const duracionEditorMinutos = computed(() => duracionEditorEvento.value)
 const guardandoEvento = ref(false)
 const errorEditorEvento = ref('')
 
@@ -2803,7 +3074,7 @@ const eventosJornadaHoy = computed<EventoJornadaModal[]>(() => {
     .filter((notificacion) =>
       ['entrada_tarde', 'salida', 'pausa', 'reanudacion', 'falto'].includes(notificacion.tipo) &&
       (notificacion.tipo !== 'falto' || !registrosConConexion.has(`${notificacion.empleadoId}-${notificacion.fecha}`)) &&
-      (notificacion.tipo !== 'pausa' || pausaNotificadaEsVisible(notificacion))
+      (notificacion.tipo !== 'pausa' || notificacion.programada || pausaNotificadaEsVisible(notificacion))
     )
     .map((notificacion) => ({
       id: notificacion.id,
@@ -2814,7 +3085,10 @@ const eventosJornadaHoy = computed<EventoJornadaModal[]>(() => {
       mensaje: notificacion.mensaje,
       minutos: notificacion.minutos,
       creadaAt: notificacion.creadaAt,
-      tipo: notificacion.tipo,
+      tipo: notificacion.tipo === 'salida' && notificacion.programada
+        ? 'salida_temprana'
+        : notificacion.tipo,
+      programada: notificacion.programada,
     }))
 
   const ausenciasPorFecha = new Map<string, { turno: TurnoProgramado; fin: Date }>()
@@ -2866,7 +3140,29 @@ const eventosJornadaHoy = computed<EventoJornadaModal[]>(() => {
     tipo: 'falto',
   }))
 
-  return [...eventosNotificados, ...eventosFalta]
+  const eventosAlmuerzo: EventoJornadaModal[] = turnos.value
+    .filter((turno) =>
+      !turno.libre &&
+      turno.horaAlmuerzoInicio &&
+      turno.horaAlmuerzoFin
+    )
+    .map((turno) => {
+      const horaInicio = combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoInicio as string).toISOString()
+      const horaFin = combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoFin as string).getTime()
+      return {
+        id: `almuerzo-${turno.empleadoId}-${turno.fecha}`,
+        empleadoId: turno.empleadoId,
+        empleadoNombre: nombreDe(turno.empleadoId),
+        fecha: turno.fecha,
+        hora: horaInicio,
+        mensaje: `Almuerzo programado (${turno.horaAlmuerzoInicio}–${turno.horaAlmuerzoFin}); no suma tiempo de conexión.`,
+        creadaAt: horaInicio,
+        tipo: 'almuerzo',
+        minutos: Math.max(0, Math.floor((horaFin - new Date(horaInicio).getTime()) / 60_000)),
+      }
+    })
+
+  return [...eventosNotificados, ...eventosFalta, ...eventosAlmuerzo]
     .sort((a, b) => b.creadaAt.localeCompare(a.creadaAt))
 })
 const eventosJornadaSeleccionada = computed(() =>
@@ -2890,7 +3186,18 @@ const empleadosConJornadaEvento = computed(() =>
   empleados.value
     .filter((empleado) =>
       empleado.rol !== 'administrador' && (
-        tipoEditorEvento.value === 'falto'
+        tipoEditorEvento.value === 'almuerzo'
+          ? turnos.value.some((turno) =>
+              turno.empleadoId === empleado.id &&
+              turno.fecha === eventoFecha.value &&
+              !turno.libre &&
+              !registros.value.some((registro) =>
+                registro.empleadoId === empleado.id &&
+                registro.fecha === eventoFecha.value &&
+                registro.pagado
+              )
+            )
+          : tipoEditorEvento.value === 'falto'
           ? turnos.value.some((turno) =>
               turno.empleadoId === empleado.id &&
               turno.fecha === eventoFecha.value &&
@@ -2960,6 +3267,36 @@ const buscarPausaEnRegistro = (registro: RegistroJornada, horaPausa: string) => 
     finMs: finPausa,
   }
 }
+const buscarPausaProgramadaEnRegistro = (registro: RegistroJornada, horaPausa: string) => {
+  const horaPausaMs = new Date(horaPausa).getTime()
+  const segmentos = registro.segmentos ?? []
+  const indiceAnterior = segmentos.findIndex((segmento) =>
+    !!segmento.fin &&
+    Math.abs(new Date(segmento.fin).getTime() - horaPausaMs) < 1000
+  )
+  if (indiceAnterior < 0) return null
+  const indiceSiguiente = indiceAnterior + 1 < segmentos.length ? indiceAnterior + 1 : null
+  const finMs = indiceSiguiente === null
+    ? ahora.value.getTime()
+    : new Date(segmentos[indiceSiguiente].inicio).getTime()
+  if (!Number.isFinite(horaPausaMs) || !Number.isFinite(finMs) || finMs < horaPausaMs) return null
+  return {
+    indiceAnterior,
+    indiceSiguiente,
+    inicioMs: horaPausaMs,
+    finMs,
+  }
+}
+const buscarPausaEnIncidencia = (registro: RegistroJornada, incidencia: IncidenciaSemana) => {
+  const pausaDirecta = buscarPausaEnRegistro(registro, new Date(incidencia.inicio).toISOString())
+  if (pausaDirecta) return pausaDirecta
+  for (const segmento of registro.segmentos ?? []) {
+    if (!segmento.fin) continue
+    const pausa = buscarPausaEnRegistro(registro, segmento.fin)
+    if (pausa && pausa.inicioMs < incidencia.fin && pausa.finMs > incidencia.inicio) return pausa
+  }
+  return null
+}
 const tramosConectadosDeRegistro = (segmentos: NonNullable<RegistroJornada['segmentos']>) => {
   const tramos: Array<{
     indiceInicio: number
@@ -3003,7 +3340,35 @@ const eventoEditable = (evento: EventoJornadaModal) => {
       item.tipo === 'falto'
     )
     const registro = registroParaEvento(evento.empleadoId, evento.fecha)
-    return !!notificacion && !registro?.pagado && !!turnoParaEvento(evento.empleadoId, evento.fecha)
+    const ausenciaAutomatica = evento.id === `falto-${evento.empleadoId}-${evento.fecha}`
+    const sinConexion = !registro?.horaEntrada &&
+      !registro?.horaSalida &&
+      !registro?.segmentos?.some((segmento) => !!segmento.inicio)
+    return (!!notificacion || ausenciaAutomatica) &&
+      sinConexion &&
+      !registro?.pagado &&
+      !!turnoParaEvento(evento.empleadoId, evento.fecha)
+  }
+  if (evento.tipo === 'almuerzo') {
+    const registro = registroParaEvento(evento.empleadoId, evento.fecha)
+    return !registro?.pagado && !!turnoParaEvento(evento.empleadoId, evento.fecha)
+  }
+  if (evento.tipo === 'salida' || evento.tipo === 'reanudacion') {
+    const registro = registroParaEvento(evento.empleadoId, evento.fecha)
+    if (!registro || registro.pagado) return false
+    return (registro.segmentos ?? []).some((segmento) =>
+      evento.tipo === 'salida'
+        ? !!segmento.fin && segmento.fin === evento.hora
+        : segmento.inicio === evento.hora
+    )
+  }
+  if (evento.programada && (evento.tipo === 'pausa' || evento.tipo === 'salida_temprana')) {
+    const registro = registroParaEvento(evento.empleadoId, evento.fecha)
+    if (registro?.pagado || !turnoParaEvento(evento.empleadoId, evento.fecha)) return false
+    if (new Date(evento.hora).getTime() <= ahora.value.getTime()) {
+      return true
+    }
+    return new Date(evento.hora).getTime() > ahora.value.getTime()
   }
   if (evento.tipo !== 'entrada_tarde' && evento.tipo !== 'pausa') return false
   const registro = registroParaEvento(evento.empleadoId, evento.fecha)
@@ -3028,13 +3393,15 @@ const horaCentroamericaParaInput = (iso: string) =>
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(new Date(iso))
-const minutosTardanzaEditor = computed(() => {
-  if (tipoEditorEvento.value !== 'entrada_tarde' || !eventoFecha.value || !horaEditorEvento.value) return 0
+const horaInicioTurnoEditor = computed(() => {
   const turno = turnoParaEvento(eventoEmpleadoId.value, eventoFecha.value)
-  if (!turno) return 0
-  const llegada = combinarFechaHoraCentroamerica(eventoFecha.value, horaEditorEvento.value)
-  const inicioTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio)
-  return Math.max(0, Math.floor((llegada.getTime() - inicioTurno.getTime()) / 60000))
+  return turno?.horaInicio ?? ''
+})
+const horaSalidaTempranaEditor = computed(() => {
+  const turno = turnoParaEvento(eventoEmpleadoId.value, eventoFecha.value)
+  if (!turno) return ''
+  const finTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+  return horaCentroamericaParaInput(new Date(finTurno - duracionEditorMinutos.value * 60_000).toISOString())
 })
 const abrirAgregarEvento = () => {
   modoEditorEvento.value = 'agregar'
@@ -3044,6 +3411,7 @@ const abrirAgregarEvento = () => {
   tipoEditorEvento.value = 'entrada_tarde'
   horaEditorEvento.value = ''
   duracionEditorEvento.value = 0
+  unidadDuracionEditor.value = 'minutos'
   errorEditorEvento.value = ''
   mostrarEditorEvento.value = true
 }
@@ -3076,6 +3444,114 @@ const abrirAgregarEventoEnTramoCalendario = (
   tipoEditorEvento.value = 'pausa'
   horaEditorEvento.value = horaCentroamericaParaInput(new Date(horaSeleccionada).toISOString())
   duracionEditorEvento.value = 0
+  unidadDuracionEditor.value = 'minutos'
+  errorEditorEvento.value = ''
+  mostrarEditorEvento.value = true
+}
+const alCambiarTipoEditorEvento = () => {
+  errorEditorEvento.value = ''
+  unidadDuracionEditor.value = 'minutos'
+  if (tipoEditorEvento.value === 'almuerzo') {
+    const turno = turnoParaEvento(eventoEmpleadoId.value, eventoFecha.value)
+    const duracionTurno = turno
+      ? Math.floor((
+          combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime() -
+          combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio).getTime()
+        ) / 60_000)
+      : 60
+    duracionEditorEvento.value = Math.max(1, Math.min(60, duracionTurno || 60))
+    return
+  }
+  duracionEditorEvento.value = 0
+}
+const alCambiarEmpleadoEditorEvento = () => {
+  errorEditorEvento.value = ''
+  if (tipoEditorEvento.value !== 'almuerzo' || duracionEditorEvento.value !== 60) return
+  const turno = turnoParaEvento(eventoEmpleadoId.value, eventoFecha.value)
+  if (!turno) return
+  const duracionTurno = Math.floor((
+    combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime() -
+    combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio).getTime()
+  ) / 60_000)
+  if (duracionTurno > 0 && duracionTurno < 60) {
+    duracionEditorEvento.value = duracionTurno
+  }
+}
+const abrirAgregarEventoEnZonaRestante = (
+  event: MouseEvent,
+  fecha: string,
+  turno: TurnoProgramado | null
+) => {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement) || !turno || turno.libre) return
+  if (registroParaEvento(turno.empleadoId, fecha)?.pagado) return
+  const rect = target.parentElement?.getBoundingClientRect()
+  if (!rect || rect.height <= 0) return
+
+  const inicioTurno = combinarFechaHoraCentroamerica(fecha, turno.horaInicio).getTime()
+  const finTurno = combinarFechaHoraCentroamerica(fecha, turno.horaFin).getTime()
+  const primerInicio = Math.max(
+    Math.ceil((ahora.value.getTime() + 60_000) / 60_000) * 60_000,
+    inicioTurno
+  )
+  const ultimoInicio = finTurno - 60_000
+  if (ultimoInicio < primerInicio) return
+
+  const fraccion = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+  const minutoElegido = Math.floor(
+    (inicioTurno + fraccion * (finTurno - inicioTurno)) / 60_000
+  ) * 60_000
+  const inicioPausa = Math.max(primerInicio, Math.min(ultimoInicio, minutoElegido))
+
+  modoEditorEvento.value = 'agregar'
+  eventoSeleccionado.value = null
+  eventoEmpleadoId.value = turno.empleadoId
+  eventoFecha.value = fecha
+  tipoEditorEvento.value = 'pausa'
+  horaEditorEvento.value = horaCentroamericaParaInput(new Date(inicioPausa).toISOString())
+  duracionEditorEvento.value = 0
+  unidadDuracionEditor.value = 'minutos'
+  errorEditorEvento.value = ''
+  mostrarEditorEvento.value = true
+}
+const abrirAgregarAlmuerzoEnCalabrio = (
+  event: MouseEvent,
+  fecha: string,
+  turno: TurnoProgramado | null
+) => {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement) || !turno || turno.libre) return
+  const registro = registroParaEvento(turno.empleadoId, fecha)
+  if (registro?.pagado) return
+  const rect = target.getBoundingClientRect()
+  if (rect.height <= 0) return
+
+  const inicioTurno = combinarFechaHoraCentroamerica(fecha, turno.horaInicio).getTime()
+  const finTurno = combinarFechaHoraCentroamerica(fecha, turno.horaFin).getTime()
+  const duracionTurno = Math.floor((finTurno - inicioTurno) / 60_000)
+  if (duracionTurno < 1) return
+  const duracionExistente = turno.horaAlmuerzoInicio && turno.horaAlmuerzoFin
+    ? Math.floor((
+        combinarFechaHoraCentroamerica(fecha, turno.horaAlmuerzoFin).getTime() -
+        combinarFechaHoraCentroamerica(fecha, turno.horaAlmuerzoInicio).getTime()
+      ) / 60_000)
+    : 60
+  const duracion = Math.max(1, Math.min(duracionExistente || 60, duracionTurno))
+  const fraccion = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+  const minutoElegido = Math.floor(
+    (inicioTurno + fraccion * (finTurno - inicioTurno)) / 60_000
+  ) * 60_000
+  const ultimoInicio = finTurno - duracion * 60_000
+  const inicioAlmuerzo = Math.max(inicioTurno, Math.min(ultimoInicio, minutoElegido))
+
+  modoEditorEvento.value = 'agregar'
+  eventoSeleccionado.value = null
+  eventoEmpleadoId.value = turno.empleadoId
+  eventoFecha.value = fecha
+  tipoEditorEvento.value = 'almuerzo'
+  horaEditorEvento.value = horaCentroamericaParaInput(new Date(inicioAlmuerzo).toISOString())
+  duracionEditorEvento.value = duracion
+  unidadDuracionEditor.value = 'minutos'
   errorEditorEvento.value = ''
   mostrarEditorEvento.value = true
 }
@@ -3086,9 +3562,38 @@ const abrirEditorEvento = (evento: EventoJornadaModal) => {
   eventoEmpleadoId.value = evento.empleadoId
   eventoFecha.value = evento.fecha
   tipoEditorEvento.value = evento.tipo as TipoEventoEditable
+  unidadDuracionEditor.value = 'minutos'
   errorEditorEvento.value = ''
   if (evento.tipo === 'falto') {
     horaEditorEvento.value = ''
+    duracionEditorEvento.value = 0
+    mostrarEditorEvento.value = true
+    return
+  }
+  if (evento.tipo === 'almuerzo') {
+    const turno = turnoParaEvento(evento.empleadoId, evento.fecha)
+    if (!turno?.horaAlmuerzoInicio || !turno.horaAlmuerzoFin) return
+    horaEditorEvento.value = turno.horaAlmuerzoInicio
+    duracionEditorEvento.value = Math.max(
+      0,
+      Math.floor((
+        combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoFin).getTime() -
+        combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoInicio).getTime()
+      ) / 60_000)
+    )
+    mostrarEditorEvento.value = true
+    return
+  }
+  if (evento.programada && (evento.tipo === 'pausa' || evento.tipo === 'salida_temprana')) {
+    horaEditorEvento.value = evento.tipo === 'pausa'
+      ? horaCentroamericaParaInput(evento.hora)
+      : ''
+    duracionEditorEvento.value = evento.minutos ?? 0
+    mostrarEditorEvento.value = true
+    return
+  }
+  if (evento.tipo === 'salida' || evento.tipo === 'reanudacion') {
+    horaEditorEvento.value = horaCentroamericaParaInput(evento.hora)
     duracionEditorEvento.value = 0
     mostrarEditorEvento.value = true
     return
@@ -3106,6 +3611,14 @@ const abrirEditorEvento = (evento: EventoJornadaModal) => {
   }
   mostrarEditorEvento.value = true
 }
+const abrirAlmuerzoDesdeCalabrio = (empleadoId: string, fecha: string) => {
+  const evento = eventosJornadaHoy.value.find((item) =>
+    item.empleadoId === empleadoId &&
+    item.fecha === fecha &&
+    item.tipo === 'almuerzo'
+  )
+  if (evento) abrirEditorEvento(evento)
+}
 const abrirEventoDesdeCalabrio = (
   incidencia: IncidenciaSemana,
   incidencias: IncidenciaSemana[],
@@ -3114,7 +3627,21 @@ const abrirEventoDesdeCalabrio = (
 ) => {
   const registro = registroParaEvento(empleadoId, fecha)
   let evento: EventoJornadaModal | null = null
-  if (registro && !registro.pagado && incidencia.tipo === 'tarde') {
+  if (incidencia.tipo === 'falto') {
+    evento = eventosJornadaHoy.value.find((item) =>
+      item.empleadoId === empleadoId &&
+      item.fecha === fecha &&
+      item.tipo === 'falto'
+    ) ?? null
+  } else if (incidencia.tipo === 'salida-temprana') {
+    evento = eventosJornadaHoy.value.find((item) =>
+      item.empleadoId === empleadoId &&
+      item.fecha === fecha &&
+      item.tipo === 'salida_temprana' &&
+      item.programada &&
+      Math.abs(new Date(item.hora).getTime() - incidencia.inicio) < UMBRAL_PAUSA_MS
+    ) ?? null
+  } else if (registro && !registro.pagado && incidencia.tipo === 'tarde') {
     const turno = turnoParaEvento(empleadoId, fecha)
     const primeraEntrada = registro.segmentos?.[0]?.inicio ?? registro.horaEntrada
     if (turno && primeraEntrada) {
@@ -3140,27 +3667,38 @@ const abrirEventoDesdeCalabrio = (
         minutos,
       }
     }
-  } else if (registro && !registro.pagado && incidencia.tipo === 'pausado') {
-    const pausa = buscarPausaEnRegistro(registro, new Date(incidencia.inicio).toISOString())
-    if (pausa) {
-      const horaPausa = new Date(pausa.inicioMs).toISOString()
-      const eventoNotificado = eventosJornadaHoy.value.find((item) =>
-        item.empleadoId === empleadoId &&
-        item.fecha === fecha &&
-        item.tipo === 'pausa' &&
-        Math.abs(new Date(item.hora).getTime() - pausa.inicioMs) < 1000 &&
-        eventoEditable(item)
-      )
-      evento = eventoNotificado ?? {
-        id: `calabrio-pausa-${empleadoId}-${fecha}-${pausa.inicioMs}`,
-        empleadoId,
-        empleadoNombre: nombreDe(empleadoId),
-        fecha,
-        hora: horaPausa,
-        mensaje: 'Pausa registrada en la conexión.',
-        creadaAt: horaPausa,
-        tipo: 'pausa',
-        minutos: Math.floor((pausa.finMs - pausa.inicioMs) / 60_000),
+  } else if (incidencia.tipo === 'pausado') {
+    const pausaProgramada = eventosJornadaHoy.value.find((item) =>
+      item.empleadoId === empleadoId &&
+      item.fecha === fecha &&
+      item.tipo === 'pausa' &&
+      item.programada &&
+      Math.abs(new Date(item.hora).getTime() - incidencia.inicio) < UMBRAL_PAUSA_MS
+    )
+    if (pausaProgramada) {
+      evento = pausaProgramada
+    } else if (registro && !registro.pagado) {
+      const pausa = buscarPausaEnIncidencia(registro, incidencia)
+      if (pausa) {
+        const horaPausa = new Date(pausa.inicioMs).toISOString()
+        const eventoNotificado = eventosJornadaHoy.value.find((item) =>
+          item.empleadoId === empleadoId &&
+          item.fecha === fecha &&
+          item.tipo === 'pausa' &&
+          Math.abs(new Date(item.hora).getTime() - pausa.inicioMs) < 1000 &&
+          (item.programada || eventoEditable(item))
+        )
+        evento = eventoNotificado ?? {
+          id: `calabrio-pausa-${empleadoId}-${fecha}-${pausa.inicioMs}`,
+          empleadoId,
+          empleadoNombre: nombreDe(empleadoId),
+          fecha,
+          hora: horaPausa,
+          mensaje: 'Pausa registrada en la conexión.',
+          creadaAt: horaPausa,
+          tipo: 'pausa',
+          minutos: Math.floor((pausa.finMs - pausa.inicioMs) / 60_000),
+        }
       }
     }
   }
@@ -3175,13 +3713,16 @@ const cerrarEditorEvento = () => {
   eventoSeleccionado.value = null
   errorEditorEvento.value = ''
 }
-const notificacionesRelacionadas = (evento: EventoJornadaModal) =>
-  notificaciones.value.filter((notificacion) =>
+const notificacionesRelacionadas = (evento: EventoJornadaModal) => {
+  const tipoNotificacion = evento.tipo === 'salida_temprana' ? 'salida' : evento.tipo
+  return notificaciones.value.filter((notificacion) =>
     notificacion.empleadoId === evento.empleadoId &&
     notificacion.fecha === evento.fecha &&
-    notificacion.tipo === evento.tipo &&
-    (evento.tipo === 'entrada_tarde' || notificacion.hora === evento.hora)
+    notificacion.tipo === tipoNotificacion &&
+    (evento.tipo === 'entrada_tarde' || notificacion.hora === evento.hora) &&
+    (evento.tipo !== 'salida_temprana' || notificacion.programada)
   )
+}
 const mensajeTardanzaEvento = (destinatario: 'administrador' | 'usuario', empleadoNombre: string, minutos: number, turno: TurnoProgramado) =>
   destinatario === 'administrador'
     ? `${empleadoNombre} llegó tarde ${formatearMinutosComoHoras(minutos)} al turno de ${turno.horaInicio} - ${turno.horaFin}.`
@@ -3235,15 +3776,92 @@ const actualizarPausaNotificada = (
       : `Volviste a conectarte a las ${formatearHora(horaReanudacionNueva)}.`
   })
 }
+const guardarEventoConexion = async (
+  evento: EventoJornadaModal,
+  registro: RegistroJornada,
+  hora: string
+) => {
+  const relacionadas = notificacionesRelacionadas(evento)
+  if (relacionadas.length === 0) {
+    errorEditorEvento.value = 'No se encontró la notificación asociada a este evento.'
+    return
+  }
+  const segmentos = registro.segmentos ?? []
+  const horaMs = new Date(hora).getTime()
+  const indice = segmentos.findIndex((segmento) =>
+    evento.tipo === 'salida'
+      ? segmento.fin === evento.hora
+      : segmento.inicio === evento.hora
+  )
+  const segmento = segmentos[indice]
+  if (!segmento || !Number.isFinite(horaMs) || horaMs > ahora.value.getTime()) {
+    errorEditorEvento.value = 'Selecciona una hora transcurrida válida para el evento.'
+    return
+  }
+  if (evento.tipo === 'salida') {
+    const inicioSegmento = new Date(segmento.inicio).getTime()
+    const siguiente = segmentos[indice + 1]
+    if (
+      horaMs <= inicioSegmento ||
+      (siguiente && horaMs >= new Date(siguiente.inicio).getTime())
+    ) {
+      errorEditorEvento.value = 'La salida debe quedar después del inicio de conexión y antes del siguiente tramo.'
+      return
+    }
+  } else {
+    const anterior = segmentos[indice - 1]
+    const finSegmento = segmento.fin ? new Date(segmento.fin).getTime() : ahora.value.getTime()
+    if (!anterior || !anterior.fin || horaMs <= new Date(anterior.fin).getTime() || horaMs >= finSegmento) {
+      errorEditorEvento.value = 'La reanudación debe quedar después de la pausa y antes del fin del tramo conectado.'
+      return
+    }
+  }
+
+  const registroAnterior = {
+    ...registro,
+    segmentos: registro.segmentos?.map((item) => ({ ...item })),
+  }
+  const notificacionesAnteriores = notificaciones.value.map((notificacion) => ({ ...notificacion }))
+  if (evento.tipo === 'salida') {
+    segmento.fin = hora
+    if (indice === segmentos.length - 1) registro.horaSalida = hora
+  } else {
+    segmento.inicio = hora
+  }
+  relacionadas.forEach((notificacion) => {
+    notificacion.hora = hora
+    notificacion.mensaje = notificacion.destinatario === 'administrador'
+      ? evento.tipo === 'salida'
+        ? `${notificacion.empleadoNombre} salió a las ${formatearHora(hora)}.`
+        : `${notificacion.empleadoNombre} volvió a conectarse a las ${formatearHora(hora)}.`
+      : evento.tipo === 'salida'
+        ? `Registraste tu salida a las ${formatearHora(hora)}.`
+        : `Volviste a conectarte a las ${formatearHora(hora)}.`
+  })
+
+  guardandoEvento.value = true
+  try {
+    await Promise.all([guardarRegistrosAhora(), guardarNotificacionesAhora()])
+    cerrarEditorEvento()
+  } catch (error) {
+    Object.assign(registro, registroAnterior)
+    notificaciones.value = notificacionesAnteriores
+    console.error('No se pudo actualizar el evento de conexión:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo actualizar el evento.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
 const agregarNotificacionEvento = (
   empleadoId: string,
   empleadoNombre: string,
   fecha: string,
-  tipo: 'entrada_tarde' | 'pausa' | 'reanudacion' | 'falto',
+  tipo: 'entrada_tarde' | 'salida' | 'pausa' | 'reanudacion' | 'falto',
   hora: string,
   mensajeAdministrador: string,
   mensajeUsuario: string,
-  minutos?: number
+  minutos?: number,
+  programada = false
 ) => {
   agregarNotificacion({
     destinatario: 'administrador',
@@ -3254,6 +3872,7 @@ const agregarNotificacionEvento = (
     hora,
     mensaje: mensajeAdministrador,
     minutos,
+    programada,
   })
   agregarNotificacion({
     destinatario: 'usuario',
@@ -3264,6 +3883,7 @@ const agregarNotificacionEvento = (
     hora,
     mensaje: mensajeUsuario,
     minutos,
+    programada,
   })
 }
 const guardarFaltaEvento = async () => {
@@ -3332,29 +3952,434 @@ const horaISOdeEvento = (fecha: string, hora: string) => {
   const fechaHora = combinarFechaHoraCentroamerica(fecha, hora)
   return Number.isFinite(fechaHora.getTime()) ? fechaHora.toISOString() : null
 }
+const guardarSalidaTempranaTranscurrida = async (
+  evento: EventoJornadaModal,
+  empleadoId: string,
+  fecha: string,
+  empleadoNombre: string
+) => {
+  const registro = registroParaEvento(empleadoId, fecha)
+  const turno = turnoParaEvento(empleadoId, fecha)
+  if (registro?.pagado || !turno) {
+    errorEditorEvento.value = 'No se encontró una jornada pendiente y un turno válido para esta salida.'
+    return
+  }
+  const relacionadas = notificacionesRelacionadas(evento)
+  const indice = registro?.segmentos?.findIndex((segmento) => segmento.fin === evento.hora) ?? -1
+  const segmento = indice < 0 ? null : registro?.segmentos?.[indice] ?? null
+  if (relacionadas.length === 0) {
+    errorEditorEvento.value = 'No se encontró la programación asociada a esta salida.'
+    return
+  }
+  const minutos = duracionEditorMinutos.value
+  if (!Number.isInteger(minutos) || minutos < 1) {
+    errorEditorEvento.value = 'La salida temprana debe durar al menos 1 minuto.'
+    return
+  }
+  const inicioTurno = combinarFechaHoraCentroamerica(fecha, turno.horaInicio).getTime()
+  const finTurno = combinarFechaHoraCentroamerica(fecha, turno.horaFin).getTime()
+  const horaSalidaMs = finTurno - minutos * 60_000
+  if (
+    horaSalidaMs < inicioTurno ||
+    horaSalidaMs > ahora.value.getTime() ||
+    (segmento && (registro?.segmentos ?? []).some((otro, otroIndice) =>
+      otroIndice !== indice &&
+      new Date(otro.inicio).getTime() >= horaSalidaMs
+    ))
+  ) {
+    errorEditorEvento.value = 'La salida debe quedar entre el inicio del turno y la hora actual, sin otro tramo posterior.'
+    return
+  }
+
+  const registroAnterior = registro && segmento
+    ? { ...registro, segmentos: registro.segmentos?.map((item) => ({ ...item })) }
+    : null
+  const notificacionesAnteriores = notificaciones.value.map((notificacion) => ({ ...notificacion }))
+  const hora = new Date(horaSalidaMs).toISOString()
+  if (segmento) {
+    segmento.fin = hora
+    if (registro) {
+      registro.horaSalida = hora
+      registro.salidaAutomatica = false
+    }
+  }
+  const mensajeAdmin = `${empleadoNombre} tiene una salida temprana programada a las ${formatearHora(hora)} (${formatearMinutosComoHoras(minutos)} antes del fin del turno).`
+  const mensajeUsuario = `Tu salida temprana está programada a las ${formatearHora(hora)}; ese tiempo no será pagado.`
+  relacionadas.forEach((notificacion) => {
+    notificacion.hora = hora
+    notificacion.minutos = minutos
+    notificacion.programada = true
+    notificacion.mensaje = notificacion.destinatario === 'administrador' ? mensajeAdmin : mensajeUsuario
+  })
+
+  guardandoEvento.value = true
+  try {
+    await Promise.all([
+      segmento && registro ? guardarRegistrosAhora() : Promise.resolve(),
+      guardarNotificacionesAhora(),
+    ])
+    cerrarEditorEvento()
+  } catch (error) {
+    if (registroAnterior && registro) Object.assign(registro, registroAnterior)
+    notificaciones.value = notificacionesAnteriores
+    console.error('No se pudo actualizar la salida temprana transcurrida:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo actualizar la salida.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
+const guardarPausaProgramadaTranscurrida = async (
+  evento: EventoJornadaModal,
+  empleadoId: string,
+  fecha: string,
+  empleadoNombre: string
+) => {
+  const registro = registroParaEvento(empleadoId, fecha)
+  const turno = turnoParaEvento(empleadoId, fecha)
+  const inicioISO = horaISOdeEvento(fecha, horaEditorEvento.value)
+  if (registro?.pagado || !turno || !inicioISO) {
+    errorEditorEvento.value = 'No se encontró una jornada pendiente y un turno válido para esta pausa.'
+    return
+  }
+  const pausa = registro ? buscarPausaProgramadaEnRegistro(registro, evento.hora) : null
+  const minutos = duracionEditorMinutos.value
+  if (!Number.isInteger(minutos) || minutos < 1) {
+    errorEditorEvento.value = 'La pausa debe durar al menos 1 minuto.'
+    return
+  }
+
+  const inicio = new Date(inicioISO).getTime()
+  const fin = inicio + minutos * 60_000
+  const ahoraMs = ahora.value.getTime()
+  const inicioTurno = combinarFechaHoraCentroamerica(fecha, turno.horaInicio).getTime()
+  const finTurno = combinarFechaHoraCentroamerica(fecha, turno.horaFin).getTime()
+  const segmentoAnterior = pausa ? registro?.segmentos?.[pausa.indiceAnterior] : null
+  const segmentoSiguiente = !pausa || pausa.indiceSiguiente === null
+    ? null
+    : registro?.segmentos?.[pausa.indiceSiguiente]
+  const inicioSegmentoAnterior = segmentoAnterior
+    ? new Date(segmentoAnterior.inicio).getTime()
+    : Number.NaN
+  const finConexionSiguiente = segmentoSiguiente
+    ? segmentoSiguiente.fin
+      ? new Date(segmentoSiguiente.fin).getTime()
+      : ahoraMs
+    : finTurno
+
+  if (
+    inicio >= ahoraMs ||
+    inicio < inicioTurno ||
+    fin > finTurno ||
+    (pausa && (!segmentoAnterior || inicio <= inicioSegmentoAnterior || fin >= finConexionSiguiente))
+  ) {
+    errorEditorEvento.value = 'La pausa debe quedar en un tramo desconectado válido dentro del turno y en una hora ya transcurrida.'
+    return
+  }
+
+  const relacionadas = notificacionesRelacionadas(evento)
+  if (relacionadas.length === 0) {
+    errorEditorEvento.value = 'No se encontró la programación que se debe actualizar.'
+    return
+  }
+  const reconexionEsperada = pausa && pausa.indiceSiguiente !== null
+    ? pausa.finMs
+    : new Date(evento.hora).getTime() + (evento.minutos ?? 0) * 60_000
+  const reconexiones = notificaciones.value.filter((notificacion) =>
+    notificacion.empleadoId === evento.empleadoId &&
+    notificacion.fecha === evento.fecha &&
+    notificacion.tipo === 'reanudacion' &&
+    Math.abs(new Date(notificacion.hora).getTime() - reconexionEsperada) < 1000
+  )
+  const registroAnterior = registro && pausa
+    ? { ...registro, segmentos: registro.segmentos?.map((segmento) => ({ ...segmento })) }
+    : null
+  const notificacionesAnteriores = notificaciones.value.map((notificacion) => ({ ...notificacion }))
+  const finISO = new Date(fin).toISOString()
+  if (pausa && registro && segmentoAnterior) {
+    segmentoAnterior.fin = inicioISO
+    if (segmentoSiguiente) {
+      segmentoSiguiente.inicio = finISO
+    } else if (fin <= ahoraMs) {
+      const sigueDentroDelTurno = fecha === fechaDeHoy && ahoraMs < finTurno
+      registro.segmentos?.splice(pausa.indiceAnterior + 1, 0, {
+        inicio: finISO,
+        fin: sigueDentroDelTurno ? null : new Date(finTurno).toISOString(),
+      })
+    }
+    registro.horaSalida = registro.segmentos?.[registro.segmentos.length - 1]?.fin ?? null
+    registro.salidaAutomatica = false
+  }
+
+  const mensajeAdmin = `${empleadoNombre} tiene una pausa programada de ${formatearMinutosComoHoras(minutos)} a las ${formatearHora(inicioISO)}.`
+  const mensajeUsuario = `Tu pausa está programada a las ${formatearHora(inicioISO)} por ${formatearMinutosComoHoras(minutos)}.`
+  relacionadas.forEach((notificacion) => {
+    notificacion.hora = inicioISO
+    notificacion.minutos = minutos
+    notificacion.programada = true
+    notificacion.mensaje = notificacion.destinatario === 'administrador' ? mensajeAdmin : mensajeUsuario
+  })
+  reconexiones.forEach((notificacion) => {
+    notificacion.hora = finISO
+    notificacion.mensaje = notificacion.destinatario === 'administrador'
+      ? `${notificacion.empleadoNombre} volvió a conectarse a las ${formatearHora(finISO)}.`
+      : `Volviste a conectarte a las ${formatearHora(finISO)}.`
+  })
+
+  guardandoEvento.value = true
+  try {
+    await Promise.all([
+      pausa && registro ? guardarRegistrosAhora() : Promise.resolve(),
+      guardarNotificacionesAhora(),
+    ])
+    cerrarEditorEvento()
+  } catch (error) {
+    if (registroAnterior && registro) Object.assign(registro, registroAnterior)
+    notificaciones.value = notificacionesAnteriores
+    console.error('No se pudo actualizar la pausa programada transcurrida:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo actualizar la pausa.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
+const guardarEventoProgramado = async (
+  tipo: 'pausa' | 'salida_temprana',
+  empleadoId: string,
+  fecha: string,
+  empleadoNombre: string
+) => {
+  const turno = turnoParaEvento(empleadoId, fecha)
+  if (!turno || turno.libre || fecha < fechaDeHoy) {
+    errorEditorEvento.value = 'Selecciona una fecha futura o de hoy con un turno programado.'
+    return
+  }
+  if (registroParaEvento(empleadoId, fecha)?.pagado) {
+    errorEditorEvento.value = 'No se pueden programar eventos en una jornada pagada.'
+    return
+  }
+  const minutos = duracionEditorMinutos.value
+  if (!Number.isInteger(minutos) || minutos < 1) {
+    errorEditorEvento.value = 'La duración debe ser de al menos 1 minuto.'
+    return
+  }
+
+  const inicioTurno = combinarFechaHoraCentroamerica(fecha, turno.horaInicio).getTime()
+  const finTurno = combinarFechaHoraCentroamerica(fecha, turno.horaFin).getTime()
+  const inicio = tipo === 'pausa'
+    ? new Date(horaISOdeEvento(fecha, horaEditorEvento.value) ?? '').getTime()
+    : finTurno - minutos * 60_000
+  const fin = tipo === 'pausa' ? inicio + minutos * 60_000 : finTurno
+  if (!Number.isFinite(inicio) || inicio <= ahora.value.getTime()) {
+    errorEditorEvento.value = 'El evento debe comenzar en una hora futura.'
+    return
+  }
+  if (inicio < inicioTurno || fin > finTurno) {
+    errorEditorEvento.value = tipo === 'pausa'
+      ? 'La pausa debe quedar completamente dentro del turno.'
+      : 'La salida temprana no puede comenzar antes del inicio del turno.'
+    return
+  }
+
+  const evento = eventoSeleccionado.value
+  const relacionadas = evento ? notificacionesRelacionadas(evento) : []
+  if (modoEditorEvento.value === 'editar' && relacionadas.length === 0) {
+    errorEditorEvento.value = 'No se encontró la programación que se debe actualizar.'
+    return
+  }
+  const idsRelacionados = new Set(relacionadas.map((notificacion) => notificacion.id))
+  const conflicto = notificaciones.value.some((notificacion) => {
+    if (
+      notificacion.empleadoId !== empleadoId ||
+      notificacion.fecha !== fecha ||
+      notificacion.destinatario !== 'administrador' ||
+      !notificacion.programada ||
+      (notificacion.tipo !== 'pausa' && notificacion.tipo !== 'salida') ||
+      idsRelacionados.has(notificacion.id)
+    ) return false
+    const inicioExistente = new Date(notificacion.hora).getTime()
+    const finExistente = notificacion.tipo === 'pausa'
+      ? inicioExistente + (notificacion.minutos ?? 0) * 60_000
+      : finTurno
+    return inicio < finExistente && fin > inicioExistente
+  })
+  if (conflicto) {
+    errorEditorEvento.value = 'Este evento se cruza con otra pausa o salida temprana programada.'
+    return
+  }
+
+  const hora = new Date(inicio).toISOString()
+  const mensajeAdmin = tipo === 'pausa'
+    ? `${empleadoNombre} tiene una pausa programada de ${formatearMinutosComoHoras(minutos)} a las ${formatearHora(hora)}.`
+    : `${empleadoNombre} tiene una salida temprana programada a las ${formatearHora(hora)} (${formatearMinutosComoHoras(minutos)} antes del fin del turno).`
+  const mensajeUsuario = tipo === 'pausa'
+    ? `Tu pausa está programada a las ${formatearHora(hora)} por ${formatearMinutosComoHoras(minutos)}.`
+    : `Tu salida temprana está programada a las ${formatearHora(hora)}; ese tiempo no será pagado.`
+  const tipoNotificacion = tipo === 'salida_temprana' ? 'salida' : 'pausa'
+  const notificacionesAnteriores = notificaciones.value.map((notificacion) => ({ ...notificacion }))
+
+  if (relacionadas.length > 0) {
+    relacionadas.forEach((notificacion) => {
+      notificacion.hora = hora
+      notificacion.minutos = minutos
+      notificacion.programada = true
+      notificacion.mensaje = notificacion.destinatario === 'administrador'
+        ? mensajeAdmin
+        : mensajeUsuario
+    })
+  } else {
+    agregarNotificacionEvento(
+      empleadoId,
+      empleadoNombre,
+      fecha,
+      tipoNotificacion,
+      hora,
+      mensajeAdmin,
+      mensajeUsuario,
+      minutos,
+      true
+    )
+  }
+
+  guardandoEvento.value = true
+  try {
+    await guardarNotificacionesAhora()
+    cerrarEditorEvento()
+  } catch (error) {
+    notificaciones.value = notificacionesAnteriores
+    console.error('No se pudo guardar el evento programado de jornada:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo guardar la programación.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
+const guardarAlmuerzoEvento = async () => {
+  const empleadoId = eventoEmpleadoId.value
+  const fecha = eventoFecha.value
+  const turno = turnoParaEvento(empleadoId, fecha)
+  if (!empleadoId || !turno || turno.libre) {
+    errorEditorEvento.value = 'Selecciona un empleado con turno en una fecha válida.'
+    return
+  }
+  if (registroParaEvento(empleadoId, fecha)?.pagado) {
+    errorEditorEvento.value = 'No se puede modificar el almuerzo de una jornada pagada.'
+    return
+  }
+  if (!Number.isInteger(duracionEditorEvento.value) || duracionEditorEvento.value < 1) {
+    errorEditorEvento.value = 'El almuerzo debe durar al menos 1 minuto.'
+    return
+  }
+  const inicioISO = horaISOdeEvento(fecha, horaEditorEvento.value)
+  if (!inicioISO) {
+    errorEditorEvento.value = 'Selecciona una hora de inicio válida.'
+    return
+  }
+
+  const inicioAlmuerzo = new Date(inicioISO)
+  const finAlmuerzo = new Date(inicioAlmuerzo.getTime() + duracionEditorEvento.value * 60_000)
+  const inicioTurno = combinarFechaHoraCentroamerica(fecha, turno.horaInicio)
+  const finTurno = combinarFechaHoraCentroamerica(fecha, turno.horaFin)
+  if (inicioAlmuerzo < inicioTurno || finAlmuerzo > finTurno) {
+    errorEditorEvento.value = 'El almuerzo debe quedar dentro del horario del turno.'
+    return
+  }
+
+  const horarioAnterior = {
+    inicio: turno.horaAlmuerzoInicio,
+    fin: turno.horaAlmuerzoFin,
+  }
+  turno.horaAlmuerzoInicio = horaEditorEvento.value
+  turno.horaAlmuerzoFin = horaCentroamericaParaInput(finAlmuerzo.toISOString())
+  guardandoEvento.value = true
+  try {
+    await guardarTurnosAhora()
+    cerrarEditorEvento()
+  } catch (error) {
+    turno.horaAlmuerzoInicio = horarioAnterior.inicio
+    turno.horaAlmuerzoFin = horarioAnterior.fin
+    console.error('No se pudo guardar el almuerzo de la jornada:', error)
+    errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo guardar el almuerzo.'
+  } finally {
+    guardandoEvento.value = false
+  }
+}
 const guardarEvento = async () => {
   if (guardandoEvento.value) return
   errorEditorEvento.value = ''
+  if (tipoEditorEvento.value === 'almuerzo') {
+    await guardarAlmuerzoEvento()
+    return
+  }
   if (tipoEditorEvento.value === 'falto') {
     await guardarFaltaEvento()
     return
   }
   const empleadoId = eventoEmpleadoId.value
   const fecha = eventoFecha.value
-  const registro = registroParaEvento(empleadoId, fecha)
-  if (!empleadoId || !registro || registro.pagado || !registro.segmentos?.length) {
-    errorEditorEvento.value = 'Selecciona una jornada pendiente con conexión registrada.'
+  const empleadoNombre = empleados.value.find((empleado) => empleado.id === empleadoId)?.nombre
+  if (!empleadoId || !empleadoNombre) {
+    errorEditorEvento.value = 'No se encontró el empleado seleccionado.'
     return
   }
-  const horaISO = horaISOdeEvento(fecha, horaEditorEvento.value)
-  if (!horaISO) {
+  const evento = eventoSeleccionado.value
+  if (evento && (evento.tipo === 'salida' || evento.tipo === 'reanudacion')) {
+    const registro = registroParaEvento(empleadoId, fecha)
+    const horaISO = horaISOdeEvento(fecha, horaEditorEvento.value)
+    if (!registro || registro.pagado || !horaISO) {
+      errorEditorEvento.value = 'Selecciona una jornada pendiente y una hora válida.'
+      return
+    }
+    await guardarEventoConexion(evento, registro, horaISO)
+    return
+  }
+  if (
+    tipoEditorEvento.value === 'salida_temprana' &&
+    evento?.programada &&
+    new Date(evento.hora).getTime() <= ahora.value.getTime()
+  ) {
+    await guardarSalidaTempranaTranscurrida(evento, empleadoId, fecha, empleadoNombre)
+    return
+  }
+  if (
+    tipoEditorEvento.value === 'pausa' &&
+    evento?.programada &&
+    new Date(evento.hora).getTime() <= ahora.value.getTime()
+  ) {
+    await guardarPausaProgramadaTranscurrida(evento, empleadoId, fecha, empleadoNombre)
+    return
+  }
+  if (tipoEditorEvento.value === 'salida_temprana') {
+    await guardarEventoProgramado('salida_temprana', empleadoId, fecha, empleadoNombre)
+    return
+  }
+  const horaSeleccionadaISO = horaISOdeEvento(
+    fecha,
+    tipoEditorEvento.value === 'entrada_tarde' ? horaInicioTurnoEditor.value : horaEditorEvento.value
+  )
+  if (
+    tipoEditorEvento.value === 'pausa' &&
+    !!horaSeleccionadaISO &&
+    new Date(horaSeleccionadaISO).getTime() > ahora.value.getTime()
+  ) {
+    await guardarEventoProgramado('pausa', empleadoId, fecha, empleadoNombre)
+    return
+  }
+  if (!horaSeleccionadaISO) {
     errorEditorEvento.value = 'Selecciona una hora válida.'
     return
   }
-  const empleadoNombre = empleados.value.find((empleado) => empleado.id === empleadoId)?.nombre
-  if (!empleadoNombre) {
-    errorEditorEvento.value = 'No se encontró el empleado seleccionado.'
+  const registro = registroParaEvento(empleadoId, fecha)
+  if (!registro || registro.pagado || !registro.segmentos?.length) {
+    errorEditorEvento.value = 'Selecciona una jornada pendiente con conexión registrada.'
     return
+  }
+  let horaISO = horaSeleccionadaISO
+  if (tipoEditorEvento.value === 'entrada_tarde') {
+    const turno = turnoParaEvento(empleadoId, fecha)
+    if (!turno || !Number.isInteger(duracionEditorMinutos.value) || duracionEditorMinutos.value < 1) {
+      errorEditorEvento.value = 'La tardanza debe durar al menos 1 minuto y requiere un turno programado.'
+      return
+    }
+    const inicioTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaInicio).getTime()
+    horaISO = new Date(inicioTurno + duracionEditorMinutos.value * 60_000).toISOString()
   }
 
   if (tipoEditorEvento.value === 'entrada_tarde') {
@@ -3378,10 +4403,6 @@ const guardarEvento = async () => {
       return
     }
     const evento = eventoSeleccionado.value
-    if (modoEditorEvento.value === 'editar' && evento && nuevaEntrada > entradaActual) {
-      errorEditorEvento.value = 'Solo puedes reducir la tardanza, no aumentarla.'
-      return
-    }
     if (modoEditorEvento.value === 'agregar') {
       const yaExiste = notificaciones.value.some((notificacion) =>
         notificacion.empleadoId === empleadoId &&
@@ -3577,10 +4598,114 @@ const eliminarEvento = async () => {
   if (guardandoEvento.value) return
   const evento = eventoSeleccionado.value
   const registro = evento ? registroParaEvento(evento.empleadoId, evento.fecha) : null
-  if (evento?.tipo === 'falto' && eventoEditable(evento)) {
+  if (
+    evento?.programada &&
+    (evento.tipo === 'pausa' || evento.tipo === 'salida_temprana') &&
+    eventoEditable(evento)
+  ) {
     const relacionadas = notificacionesRelacionadas(evento)
     if (relacionadas.length === 0) {
-      errorEditorEvento.value = 'No se encontró la marca de falta para eliminar.'
+      errorEditorEvento.value = 'No se encontró la programación que se debe eliminar.'
+      return
+    }
+    const pausaAplicada = evento.tipo === 'pausa' &&
+      new Date(evento.hora).getTime() <= ahora.value.getTime() &&
+      registro
+      ? buscarPausaProgramadaEnRegistro(registro, evento.hora)
+      : null
+    const indiceSalidaAplicada = evento.tipo === 'salida_temprana' &&
+      new Date(evento.hora).getTime() <= ahora.value.getTime()
+      ? registro?.segmentos?.findIndex((segmento) => segmento.fin === evento.hora) ?? -1
+      : -1
+    const reconexionEsperada = pausaAplicada && pausaAplicada.indiceSiguiente !== null
+      ? pausaAplicada.finMs
+      : new Date(evento.hora).getTime() + (evento.minutos ?? 0) * 60_000
+    const reconexiones = pausaAplicada
+      ? notificaciones.value.filter((notificacion) =>
+          notificacion.empleadoId === evento.empleadoId &&
+          notificacion.fecha === evento.fecha &&
+          notificacion.tipo === 'reanudacion' &&
+          Math.abs(new Date(notificacion.hora).getTime() - reconexionEsperada) < 1000
+        )
+      : []
+    const notificacionesAnteriores = notificaciones.value.map((notificacion) => ({ ...notificacion }))
+    const registroAnterior = (pausaAplicada || indiceSalidaAplicada >= 0) && registro
+      ? { ...registro, segmentos: registro.segmentos?.map((segmento) => ({ ...segmento })) }
+      : null
+    if (pausaAplicada && registro) {
+      const segmentoAnterior = registro.segmentos?.[pausaAplicada.indiceAnterior]
+      const segmentoSiguiente = pausaAplicada.indiceSiguiente === null
+        ? null
+        : registro.segmentos?.[pausaAplicada.indiceSiguiente]
+      if (!segmentoAnterior) {
+        errorEditorEvento.value = 'No se encontró el tramo de conexión anterior a la pausa.'
+        return
+      }
+      if (segmentoSiguiente) {
+        segmentoAnterior.fin = segmentoSiguiente.fin
+        const indiceSiguiente = pausaAplicada.indiceSiguiente
+        if (indiceSiguiente !== null) registro.segmentos?.splice(indiceSiguiente, 1)
+      } else {
+        const turno = turnoParaEvento(evento.empleadoId, evento.fecha)
+        const finTurno = turno
+          ? combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+          : ahora.value.getTime()
+        const sigueEnTurno = evento.fecha === fechaDeHoy && ahora.value.getTime() < finTurno
+        segmentoAnterior.fin = sigueEnTurno
+          ? null
+          : new Date(Math.min(ahora.value.getTime(), finTurno)).toISOString()
+      }
+      registro.horaSalida = registro.segmentos?.[registro.segmentos.length - 1]?.fin ?? null
+      registro.salidaAutomatica = false
+    }
+    if (indiceSalidaAplicada >= 0 && registro) {
+      const segmentoSalida = registro.segmentos?.[indiceSalidaAplicada]
+      const turno = turnoParaEvento(evento.empleadoId, evento.fecha)
+      if (!segmentoSalida || !turno) {
+        errorEditorEvento.value = 'No se encontró el turno asociado a la salida programada.'
+        return
+      }
+      const finTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
+      const sigueEnTurno = evento.fecha === fechaDeHoy && ahora.value.getTime() < finTurno
+      segmentoSalida.fin = sigueEnTurno
+        ? null
+        : new Date(Math.min(ahora.value.getTime(), finTurno)).toISOString()
+      registro.horaSalida = registro.segmentos?.[registro.segmentos.length - 1]?.fin ?? null
+      registro.salidaAutomatica = false
+    }
+    const ids = new Set([...relacionadas, ...reconexiones].map((notificacion) => notificacion.id))
+    notificaciones.value = notificaciones.value.filter((notificacion) => !ids.has(notificacion.id))
+    guardandoEvento.value = true
+    try {
+      await Promise.all([
+        guardarNotificacionesAhora(),
+        pausaAplicada || indiceSalidaAplicada >= 0 ? guardarRegistrosAhora() : Promise.resolve(),
+      ])
+      cerrarEditorEvento()
+    } catch (error) {
+      if (registroAnterior && registro) Object.assign(registro, registroAnterior)
+      notificaciones.value = notificacionesAnteriores
+      console.error('No se pudo eliminar el evento programado de jornada:', error)
+      errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo eliminar la programación.'
+    } finally {
+      guardandoEvento.value = false
+    }
+    return
+  }
+  if (evento?.tipo === 'falto' && eventoEditable(evento)) {
+    const turno = turnoParaEvento(evento.empleadoId, evento.fecha)
+    if (!turno) {
+      errorEditorEvento.value = 'No se encontró el turno que se debe registrar como conexión.'
+      return
+    }
+    const relacionadas = notificacionesRelacionadas(evento)
+    const registroAnterior = registro
+      ? { ...registro, segmentos: registro.segmentos?.map((segmento) => ({ ...segmento })) }
+      : null
+    const notificacionesAnteriores = [...notificaciones.value]
+    const registroConectado = registrarConexionCompletaDeTurno(turno)
+    if (!registroConectado) {
+      errorEditorEvento.value = 'No se pudo registrar el turno como conexión. Comprueba que no exista una jornada pagada o una conexión previa.'
       return
     }
     const ids = new Set(relacionadas.map((notificacion) => notificacion.id))
@@ -3588,11 +4713,71 @@ const eliminarEvento = async () => {
     guardandoEvento.value = true
     errorEditorEvento.value = ''
     try {
+      await Promise.all([guardarRegistrosAhora(), guardarNotificacionesAhora()])
+      cerrarEditorEvento()
+    } catch (error) {
+      const registroActual = registroParaEvento(evento.empleadoId, evento.fecha)
+      if (registroAnterior && registroActual) {
+        Object.assign(registroActual, registroAnterior)
+      } else {
+        registros.value = registros.value.filter((item) => item !== registroConectado)
+      }
+      notificaciones.value = notificacionesAnteriores
+      console.error('No se pudo eliminar la falta de la jornada:', error)
+      errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo eliminar la falta.'
+    } finally {
+      guardandoEvento.value = false
+    }
+    return
+  }
+  if (evento?.tipo === 'almuerzo' && eventoEditable(evento)) {
+    const turno = turnoParaEvento(evento.empleadoId, evento.fecha)
+    if (!turno) {
+      errorEditorEvento.value = 'No se encontró el turno asociado al almuerzo.'
+      return
+    }
+    const horarioAnterior = {
+      inicio: turno.horaAlmuerzoInicio,
+      fin: turno.horaAlmuerzoFin,
+    }
+    turno.horaAlmuerzoInicio = null
+    turno.horaAlmuerzoFin = null
+    guardandoEvento.value = true
+    errorEditorEvento.value = ''
+    try {
+      await guardarTurnosAhora()
+      cerrarEditorEvento()
+    } catch (error) {
+      turno.horaAlmuerzoInicio = horarioAnterior.inicio
+      turno.horaAlmuerzoFin = horarioAnterior.fin
+      console.error('No se pudo eliminar el almuerzo de la jornada:', error)
+      errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo eliminar el almuerzo.'
+    } finally {
+      guardandoEvento.value = false
+    }
+    return
+  }
+  if (
+    evento &&
+    (evento.tipo === 'salida' || evento.tipo === 'reanudacion') &&
+    eventoEditable(evento)
+  ) {
+    const relacionadas = notificacionesRelacionadas(evento)
+    if (relacionadas.length === 0) {
+      errorEditorEvento.value = 'No se encontró la notificación asociada a este evento.'
+      return
+    }
+    const notificacionesAnteriores = notificaciones.value.map((notificacion) => ({ ...notificacion }))
+    const ids = new Set(relacionadas.map((notificacion) => notificacion.id))
+    notificaciones.value = notificaciones.value.filter((notificacion) => !ids.has(notificacion.id))
+    guardandoEvento.value = true
+    try {
       await guardarNotificacionesAhora()
       cerrarEditorEvento()
     } catch (error) {
-      console.error('No se pudo eliminar la falta de la jornada:', error)
-      errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo eliminar la falta.'
+      notificaciones.value = notificacionesAnteriores
+      console.error('No se pudo eliminar la notificación del evento de conexión:', error)
+      errorEditorEvento.value = error instanceof Error ? error.message : 'No se pudo eliminar el evento.'
     } finally {
       guardandoEvento.value = false
     }
@@ -3664,13 +4849,16 @@ const eliminarEvento = async () => {
 const claseTipoEvento = (tipo: string) => {
   if (tipo === 'entrada_tarde') return 'tardanza'
   if (tipo === 'falto') return 'tardanza'
+  if (tipo === 'salida_temprana') return 'tardanza'
   if (tipo === 'pausa') return 'pausa'
+  if (tipo === 'almuerzo') return 'almuerzo'
   if (tipo === 'reanudacion') return 'reanudacion'
   return ''
 }
 const claseFilaEvento = (tipo: EventoJornadaModal['tipo']) => {
-  if (tipo === 'entrada_tarde' || tipo === 'falto') return 'fila-evento-tarde'
+  if (tipo === 'entrada_tarde' || tipo === 'falto' || tipo === 'salida_temprana') return 'fila-evento-tarde'
   if (tipo === 'pausa') return 'fila-evento-pausa'
+  if (tipo === 'almuerzo') return 'fila-evento-almuerzo'
   if (tipo === 'reanudacion') return 'fila-evento-reanudacion'
   return 'fila-evento-salida'
 }
@@ -5177,6 +6365,27 @@ const montoHoyEnVivo = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 
+.usuario-semana-turno-almuerzo {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.usuario-semana-turno-almuerzo small {
+  color: #475569;
+  font-size: 0.53rem;
+  font-weight: 700;
+}
+
+.usuario-semana-turno-almuerzo strong {
+  color: #6d28d9;
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .usuario-semana-turno-programado.sin-horario {
   display: block;
   padding: 6px 3px;
@@ -5259,6 +6468,10 @@ const montoHoyEnVivo = computed(() => {
   flex-direction: column;
 }
 
+.calendario-admin-persona-modal .usuario-semana-progreso {
+  cursor: crosshair;
+}
+
 .usuario-semana-segmento {
   display: block;
   flex: 0 0 auto;
@@ -5271,11 +6484,11 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .usuario-semana-segmento.pasado {
-  background: #cbd5e1;
+  background: repeating-linear-gradient(135deg, #aeb8c6 0 4px, #d2d9e2 4px 8px);
 }
 
 .usuario-semana-segmento.restante {
-  background: #bbf7d0;
+  background: #86efac;
 }
 
 .usuario-semana-agregar-evento {
@@ -5288,6 +6501,49 @@ const montoHoyEnVivo = computed(() => {
   background: transparent;
   cursor: crosshair;
   appearance: none;
+}
+
+.usuario-semana-almuerzo {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  left: 0;
+  overflow: visible;
+  background: #8b5cf6;
+  color: #fff;
+  pointer-events: none;
+}
+
+.usuario-semana-almuerzo-button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  appearance: none;
+  pointer-events: auto;
+}
+
+.usuario-semana-almuerzo-button:hover {
+  filter: brightness(0.9);
+}
+
+.usuario-semana-almuerzo span {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% + 24px);
+  padding: 2px 4px;
+  transform: translate(-50%, calc(-100% - 2px));
+  border-radius: 4px;
+  background: #7c3aed;
+  color: #fff;
+  font-size: 0.58rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .usuario-semana-agregar-evento:hover {
@@ -5321,7 +6577,7 @@ const montoHoyEnVivo = computed(() => {
   font-weight: 900;
   line-height: 1;
   white-space: nowrap;
-  cursor: pointer;
+  cursor: crosshair;
   appearance: none;
   transition: filter 0.15s ease;
 }
@@ -5367,7 +6623,7 @@ const montoHoyEnVivo = computed(() => {
 
 .usuario-semana-ahora {
   position: absolute;
-  z-index: 3;
+  z-index: 10;
   right: 0;
   left: 0;
   border-top: 2px solid #ef4444;
@@ -5420,6 +6676,10 @@ const montoHoyEnVivo = computed(() => {
 
 .usuario-semana-leyenda i.pausado {
   background: #f97316;
+}
+
+.usuario-semana-leyenda i.almuerzo {
+  background: #8b5cf6;
 }
 
 .usuario-semana-leyenda i.administracion {
@@ -5859,8 +7119,8 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .dia-modal-card.libre {
-  background: linear-gradient(180deg, #fffdf5 0%, #fff9ec 100%);
-  border-color: rgba(217, 119, 6, 0.2);
+  background: linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%);
+  border-color: rgba(14, 165, 233, 0.3);
 }
 
 .dia-modal-card.pasado {
@@ -5922,6 +7182,11 @@ const montoHoyEnVivo = computed(() => {
   font-size: 0.78rem;
   color: #4a627e;
   font-weight: 700;
+}
+
+.dia-modal-libre input[type='checkbox'],
+.plantilla-rapida-libre input[type='checkbox'] {
+  accent-color: #0ea5e9;
 }
 
 .dia-modal-grid {
@@ -6481,6 +7746,11 @@ const montoHoyEnVivo = computed(() => {
   color: #a16207;
 }
 
+.filtro-evento-almuerzo {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
 .reporte-tabla-contenedor {
   flex: 1;
   min-height: 0;
@@ -6569,6 +7839,10 @@ const montoHoyEnVivo = computed(() => {
   background: rgba(249, 115, 22, 0.22);
 }
 
+.reporte-tabla tbody tr.fila-evento-almuerzo {
+  background: #f5f3ff;
+}
+
 .reporte-tabla tbody tr.fila-evento-reanudacion {
   background: rgba(22, 163, 74, 0.2);
 }
@@ -6647,6 +7921,11 @@ const montoHoyEnVivo = computed(() => {
 .reporte-evento-tipo.pausa {
   background: #fef3c7;
   color: #a16207;
+}
+
+.reporte-evento-tipo.almuerzo {
+  background: #ede9fe;
+  color: #6d28d9;
 }
 
 .reporte-evento-tipo.reanudacion {

@@ -781,6 +781,18 @@ async function migrateFaltasEnNotificacionesHorario() {
   console.log("✓ Tipo de falta habilitado en las notificaciones de horarios.");
 }
 
+async function migrateEventosProgramadosHorario() {
+  const [columnas] = await pool.query(
+    "SHOW COLUMNS FROM horarios_notificaciones LIKE 'programada'",
+  );
+  if (columnas.length > 0) return;
+
+  await pool.query(
+    "ALTER TABLE horarios_notificaciones ADD COLUMN programada TINYINT(1) NOT NULL DEFAULT 0 AFTER minutos",
+  );
+  console.log("✓ Columna de eventos programados agregada a las notificaciones de horarios.");
+}
+
 async function migrateConceptoMovimientoCaja() {
   try {
     const [columns] = await pool.query(
@@ -924,6 +936,7 @@ app.listen(PORT, async () => {
     ["concepto de movimientos de caja", migrateConceptoMovimientoCaja],
     ["horas ajustadas", migrateHorasAjustadas],
     ["faltas de horarios", migrateFaltasEnNotificacionesHorario],
+    ["eventos programados de horarios", migrateEventosProgramadosHorario],
     ["perfil de imagen", migratePerfilImagen],
     ["notificaciones", migrateNotificaciones],
     ["cupones QR", migrateCuponesQr],

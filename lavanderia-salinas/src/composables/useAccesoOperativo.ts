@@ -5,14 +5,23 @@ import { combinarFechaHoraCentroamerica } from './useFechas'
 
 export function useAccesoOperativo() {
   const { usuarioActual, esAdministrador, rol } = useSesion()
-  const { encontrarEmpleadoPara, entradaMarcada, turnoDeHoyDe, verificarAutoSalida } = useHorarios()
+  const {
+    encontrarEmpleadoPara,
+    entradaMarcada,
+    turnoDeHoyDe,
+    verificarAutoSalida,
+    verificarEventosProgramados,
+  } = useHorarios()
 
   const ahora = ref(new Date())
   let relojId: any = null
   onMounted(() => {
     relojId = setInterval(() => {
       ahora.value = new Date()
-      if (empleadoActivo.value) verificarAutoSalida(empleadoActivo.value.id, ahora.value)
+      if (empleadoActivo.value) {
+        verificarEventosProgramados(empleadoActivo.value.id, ahora.value)
+        verificarAutoSalida(empleadoActivo.value.id, ahora.value)
+      }
     }, 1000)
   })
   onUnmounted(() => { if (relojId) clearInterval(relojId) })

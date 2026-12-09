@@ -69,6 +69,7 @@ const mapNotificacion = (row) => ({
   hora: row.hora,
   mensaje: row.mensaje,
   minutos: row.minutos ?? undefined,
+  programada: !!row.programada,
   leida: !!row.leida,
   creadaAt: new Date(row.creada_at).toISOString(),
 });
@@ -350,7 +351,7 @@ const reemplazarNotificaciones = async (notificaciones) => {
     await insertarEnLotes(
       conexion,
       `INSERT INTO horarios_notificaciones
-        (id, destinatario, empleado_id, empleado_nombre, tipo, fecha, hora, mensaje, minutos, leida, creada_at)
+        (id, destinatario, empleado_id, empleado_nombre, tipo, fecha, hora, mensaje, minutos, programada, leida, creada_at)
        VALUES ?`,
       notificaciones.map((n) => [
         n.id ?? randomUUID(),
@@ -362,6 +363,7 @@ const reemplazarNotificaciones = async (notificaciones) => {
         n.hora,
         n.mensaje,
         n.minutos ?? null,
+        n.programada ? 1 : 0,
         n.leida ? 1 : 0,
         new Date(n.creadaAt),
       ]),

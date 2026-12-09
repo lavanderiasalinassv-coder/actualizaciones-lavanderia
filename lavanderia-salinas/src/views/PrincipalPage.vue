@@ -148,13 +148,13 @@
         <template v-else>
           <div class="toggle-fila asistencia-unica">
             <span class="asistencia-icono">
-              <ion-icon :icon="asistenciaActiva ? checkmarkCircleOutline : timeOutline" />
+              <ion-icon :icon="enHoraAlmuerzo || enPausaProgramada ? timeOutline : asistenciaActiva ? checkmarkCircleOutline : timeOutline" />
             </span>
-            <div class="toggle-texto">
+            <div class="toggle-texto" :class="{ 'en-hora-almuerzo': enHoraAlmuerzo, 'en-pausa': enPausaProgramada || enPausaManual }">
               <span>{{ etiquetaAsistencia }}</span>
               <small>{{ detalleAsistencia }}</small>
             </div>
-            <label class="switch">
+            <label class="switch" :class="{ 'switch-almuerzo': enHoraAlmuerzo, 'switch-pausa-programada': enPausaProgramada }">
               <input
                 type="checkbox"
                 :checked="asistenciaActiva"
@@ -271,10 +271,15 @@
     <div
       v-if="!esAdministrador"
       class="asistencia-flotante"
+      :class="{ 'asistencia-flotante-almuerzo': enHoraAlmuerzo, 'asistencia-flotante-pausado': enPausaProgramada || enPausaManual }"
       :title="`${etiquetaAsistencia} - ${detalleAsistencia}`"
     >
       <span class="sr-only">{{ etiquetaAsistencia }} - {{ detalleAsistencia }}</span>
-      <label class="switch switch-asistencia" :aria-label="etiquetaAsistencia">
+      <span v-if="enHoraAlmuerzo || enPausaProgramada || enPausaManual" class="asistencia-almuerzo-estado" aria-hidden="true">
+        <strong>{{ etiquetaAsistencia }}</strong>
+        <small>{{ cuentaRegresivaEstadoJornada }}</small>
+      </span>
+      <label class="switch switch-asistencia" :class="{ 'switch-almuerzo': enHoraAlmuerzo, 'switch-pausa-programada': enPausaProgramada }" :aria-label="etiquetaAsistencia">
         <input
           type="checkbox"
           :checked="asistenciaActiva"
@@ -950,7 +955,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import { useSesion } from '@/composables/useSesion'
-import { useHorarios } from '@/composables/Usehorarios'
+import { minutosRestantesAvisoFin, useHorarios } from '@/composables/Usehorarios'
 import { useTareas, type TareaAsignada } from '@/composables/useTareas'
 import { useTurno } from '@/composables/useTurno'
 import { useApariencia } from '@/composables/useApariencia'
@@ -1025,7 +1030,12 @@ const entregasTardias = computed(() => {
 })
 const rutasQueRequierenTurno = new Set(['/tabs/home', '/tabs/ordenes'])
 const mostrarAvisoTurno = ref(false)
-const avisoCierreProximoMostrado = ref(false)
+const minutosAvisadosFinTurno = ref<number | null>(null)
+const avisoInicioAlmuerzoMostrado = ref(false)
+const minutosAvisadosFinAlmuerzo = ref<number | null>(null)
+const pausaProgramadaAvisadaId = ref('')
+const minutosAvisadosFinPausa = ref<number | null>(null)
+const turnoAlmuerzoAvisado = ref('')
 const alertaTurnoAntiguo = ref('')
 const { empleadoActivo, asistenciaActiva, accesoOperativoBloqueado, funcionesBloqueadas } = useAccesoOperativo()
 
@@ -1051,6 +1061,21 @@ const mostrarAvisoTurnoRequerido = async () => {
   await toast.present()
 }
 
+const textoMinutosRestantes = (minutos: number) =>
+  `${minutos} ${minutos === 1 ? 'minuto' : 'minutos'}`
+
+const mostrarAvisoAlmuerzo = async (momento: 'inicio' | 'fin', minutosRestantes = 5) => {
+  const toast = await toastController.create({
+    message: momento === 'inicio'
+      ? 'Tu almuerzo inicia en 5 minutos'
+      : `Tu almuerzo termina en ${textoMinutosRestantes(minutosRestantes)}`,
+    duration: 4500,
+    position: 'top',
+    cssClass: 'aviso-almuerzo',
+  })
+  await toast.present()
+}
+
 const mostrarAvisoDepositosRequiereTurno = async () => {
   const toast = await toastController.create({
     message: 'Necesitas una caja abierta para acceder a Depósitos.',
@@ -1071,12 +1096,22 @@ const mostrarAvisoTurnoTerminado = async () => {
   await toast.present()
 }
 
-const mostrarAvisoCierreProximo = async () => {
+const mostrarAvisoCierreProximo = async (minutosRestantes: number) => {
   const toast = await toastController.create({
-    message: 'Tu turno se cerrará en 5 minutos',
+    message: `Tu turno termina en ${textoMinutosRestantes(minutosRestantes)}`,
     duration: 4500,
     position: 'top',
     color: 'warning'
+  })
+  await toast.present()
+}
+
+const mostrarAvisoPausaProgramada = async (minutosRestantes: number) => {
+  const toast = await toastController.create({
+    message: `Tu pausa termina en ${textoMinutosRestantes(minutosRestantes)}`,
+    duration: 4500,
+    position: 'top',
+    cssClass: 'aviso-pausa',
   })
   await toast.present()
 }
@@ -1177,18 +1212,20 @@ onMounted(() => {
     if (empleadoActivo.value) {
       verificarAutoSalida(empleadoActivo.value.id, ahora.value)
     }
+    revisarAvisosAlmuerzo()
+    revisarAvisosPausaProgramada()
     const turnoProgramado = turnoDeHoy.value
     if (!empleadoActivo.value || !turnoProgramado || turnoProgramado.libre || turnoProgramado.horasExtra) {
-      avisoCierreProximoMostrado.value = false
+      minutosAvisadosFinTurno.value = null
       return
     }
     const finDelTurno = combinarFechaHoraCentroamerica(turnoProgramado.fecha, turnoProgramado.horaFin).getTime()
-    const faltanCincoMinutos = ahora.value.getTime() >= finDelTurno - 5 * 60 * 1000 && ahora.value.getTime() < finDelTurno
-    if (faltanCincoMinutos && !avisoCierreProximoMostrado.value) {
-      avisoCierreProximoMostrado.value = true
-      void mostrarAvisoCierreProximo()
-    } else if (ahora.value.getTime() < finDelTurno - 5 * 60 * 1000) {
-      avisoCierreProximoMostrado.value = false
+    const minutosRestantes = minutosRestantesAvisoFin(finDelTurno, ahora.value.getTime())
+    if (minutosRestantes !== null && minutosRestantes !== minutosAvisadosFinTurno.value) {
+      minutosAvisadosFinTurno.value = minutosRestantes
+      void mostrarAvisoCierreProximo(minutosRestantes)
+    } else if (minutosRestantes === null) {
+      minutosAvisadosFinTurno.value = null
     }
   }, 1000)
   
@@ -1685,6 +1722,7 @@ const {
   ventanaEntrada,
   turnoSigueVigente,
   turnoDeHoyDe,
+  pausaProgramadaActivaDe,
   verificarAutoSalida,
   formatearHora,
   cargarHorarios,
@@ -1706,14 +1744,152 @@ const turnoDeHoy = computed(() =>
   empleadoActivo.value ? turnoDeHoyDe(empleadoActivo.value.id).value : null
 )
 
+const horarioAlmuerzoDeHoy = computed(() => {
+  const turno = turnoDeHoy.value
+  if (!turno || turno.libre || !turno.horaAlmuerzoInicio || !turno.horaAlmuerzoFin) return null
+  const inicio = combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoInicio).getTime()
+  const fin = combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoFin).getTime()
+  if (!Number.isFinite(inicio) || !Number.isFinite(fin) || fin <= inicio) return null
+  return {
+    clave: `${turno.empleadoId}-${turno.fecha}-${turno.horaAlmuerzoInicio}-${turno.horaAlmuerzoFin}`,
+    inicio,
+    fin,
+  }
+})
+const pausaProgramadaActual = computed(() =>
+  empleadoActivo.value
+    ? pausaProgramadaActivaDe(empleadoActivo.value.id, ahora.value)
+    : null
+)
+const enPausaProgramada = computed(() => !!pausaProgramadaActual.value)
+const enHoraAlmuerzo = computed(() => {
+  const almuerzo = horarioAlmuerzoDeHoy.value
+  const ahoraMs = ahora.value.getTime()
+  return !!asistenciaActiva.value &&
+    !!almuerzo &&
+    ahoraMs >= almuerzo.inicio &&
+    ahoraMs < almuerzo.fin
+})
+const inicioPausaManualMs = computed(() => {
+  const empleadoId = empleadoActivo.value?.id
+  const turno = turnoDeHoy.value
+  if (
+    !empleadoId ||
+    !turno ||
+    turno.libre ||
+    (!turno.horasExtra && ahora.value.getTime() >= combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()) ||
+    asistenciaActiva.value ||
+    !salidaMarcada(empleadoId) ||
+    enHoraAlmuerzo.value ||
+    enPausaProgramada.value
+  ) return null
+  const registro = registroDeHoy(empleadoId)
+  const ultimaSalida = [...(registro?.segmentos ?? [])].reverse().find((segmento) => !!segmento.fin)?.fin
+    ?? registro?.horaSalida
+  const inicio = ultimaSalida ? new Date(ultimaSalida).getTime() : Number.NaN
+  return Number.isFinite(inicio) ? inicio : null
+})
+const enPausaManual = computed(() => inicioPausaManualMs.value !== null)
+const cuentaRegresivaPausaManual = computed(() => {
+  const inicio = inicioPausaManualMs.value
+  if (inicio === null) return ''
+  const segundos = Math.max(0, Math.floor((ahora.value.getTime() - inicio) / 1000))
+  const horas = Math.floor(segundos / 3600)
+  const minutos = Math.floor((segundos % 3600) / 60)
+  const restantes = segundos % 60
+  return [horas, minutos, restantes].map((valor) => String(valor).padStart(2, '0')).join(':')
+})
+const cuentaRegresivaAlmuerzo = computed(() => {
+  if (!enHoraAlmuerzo.value || !horarioAlmuerzoDeHoy.value) return ''
+  const segundos = Math.max(0, Math.ceil((horarioAlmuerzoDeHoy.value.fin - ahora.value.getTime()) / 1000))
+  const horas = Math.floor(segundos / 3600)
+  const minutos = Math.floor((segundos % 3600) / 60)
+  const restantes = segundos % 60
+  return [horas, minutos, restantes].map((valor) => String(valor).padStart(2, '0')).join(':')
+})
+const cuentaRegresivaPausaProgramada = computed(() => {
+  const pausa = pausaProgramadaActual.value
+  if (!pausa) return ''
+  const segundos = Math.max(
+    0,
+    Math.ceil((
+      new Date(pausa.hora).getTime() +
+      (pausa.minutos ?? 0) * 60_000 -
+      ahora.value.getTime()
+    ) / 1000)
+  )
+  const horas = Math.floor(segundos / 3600)
+  const minutos = Math.floor((segundos % 3600) / 60)
+  const restantes = segundos % 60
+  return [horas, minutos, restantes].map((valor) => String(valor).padStart(2, '0')).join(':')
+})
+const cuentaRegresivaEstadoJornada = computed(() =>
+  enPausaProgramada.value
+    ? cuentaRegresivaPausaProgramada.value
+    : enPausaManual.value
+      ? cuentaRegresivaPausaManual.value
+      : cuentaRegresivaAlmuerzo.value
+)
+const revisarAvisosAlmuerzo = () => {
+  const almuerzo = horarioAlmuerzoDeHoy.value
+  if (!empleadoActivo.value || !almuerzo) {
+    avisoInicioAlmuerzoMostrado.value = false
+    minutosAvisadosFinAlmuerzo.value = null
+    return
+  }
+  if (turnoAlmuerzoAvisado.value !== almuerzo.clave) {
+    turnoAlmuerzoAvisado.value = almuerzo.clave
+    avisoInicioAlmuerzoMostrado.value = false
+    minutosAvisadosFinAlmuerzo.value = null
+  }
+  const ahoraMs = ahora.value.getTime()
+  const antesDeInicio = minutosRestantesAvisoFin(almuerzo.inicio, ahoraMs) !== null
+  if (antesDeInicio && !avisoInicioAlmuerzoMostrado.value) {
+    avisoInicioAlmuerzoMostrado.value = true
+    void mostrarAvisoAlmuerzo('inicio')
+  } else if (ahoraMs < almuerzo.inicio - 5 * 60 * 1000) {
+    avisoInicioAlmuerzoMostrado.value = false
+  }
+  const minutosParaFin = minutosRestantesAvisoFin(almuerzo.fin, ahoraMs)
+  if (minutosParaFin !== null && minutosParaFin !== minutosAvisadosFinAlmuerzo.value) {
+    minutosAvisadosFinAlmuerzo.value = minutosParaFin
+    void mostrarAvisoAlmuerzo('fin', minutosParaFin)
+  } else if (minutosParaFin === null) {
+    minutosAvisadosFinAlmuerzo.value = null
+  }
+}
+const revisarAvisosPausaProgramada = () => {
+  const pausa = pausaProgramadaActual.value
+  if (!pausa) {
+    pausaProgramadaAvisadaId.value = ''
+    minutosAvisadosFinPausa.value = null
+    return
+  }
+  if (pausaProgramadaAvisadaId.value !== pausa.id) {
+    pausaProgramadaAvisadaId.value = pausa.id
+    minutosAvisadosFinPausa.value = null
+  }
+  const finPausa = new Date(pausa.hora).getTime() + (pausa.minutos ?? 0) * 60_000
+  const minutosRestantes = minutosRestantesAvisoFin(finPausa, ahora.value.getTime())
+  if (minutosRestantes !== null && minutosRestantes !== minutosAvisadosFinPausa.value) {
+    minutosAvisadosFinPausa.value = minutosRestantes
+    void mostrarAvisoPausaProgramada(minutosRestantes)
+  } else if (minutosRestantes === null) {
+    minutosAvisadosFinPausa.value = null
+  }
+}
+
 const ventana = computed(() => ventanaEntrada(turnoDeHoy.value, ahora.value))
 const asistenciaBloqueada = computed(() => {
   if (!empleadoActivo.value) return true
+  if (enHoraAlmuerzo.value || enPausaProgramada.value) return true
   if (entradaMarcada(empleadoActivo.value.id)) return false
   if (salidaMarcada(empleadoActivo.value.id) && turnoSigueVigente(turnoDeHoy.value, ahora.value)) return false
   return !ventana.value.puedeActivar
 })
 const etiquetaAsistencia = computed(() => {
+  if (enHoraAlmuerzo.value) return 'En hora de almuerzo'
+  if (enPausaProgramada.value || enPausaManual.value) return 'En pausa'
   if (!empleadoActivo.value) return 'Asistencia'
   if (entradaMarcada(empleadoActivo.value.id)) return 'Marcar salida'
   if (salidaMarcada(empleadoActivo.value.id)) {
@@ -1722,6 +1898,9 @@ const etiquetaAsistencia = computed(() => {
   return 'Marcar entrada'
 })
 const detalleAsistencia = computed(() => {
+  if (enHoraAlmuerzo.value) return `Termina en ${cuentaRegresivaAlmuerzo.value}`
+  if (enPausaProgramada.value) return `Termina en ${cuentaRegresivaPausaProgramada.value}`
+  if (enPausaManual.value) return `Llevas ${cuentaRegresivaPausaManual.value} en pausa`
   if (!empleadoActivo.value) return 'No hay sesión activa.'
   const r = registroDeHoy(empleadoActivo.value.id)
   if (entradaMarcada(empleadoActivo.value.id)) return `Entrada: ${formatearHora(r?.horaEntrada ?? null)}`
@@ -1737,6 +1916,7 @@ const detalleAsistencia = computed(() => {
 })
 const onToggleAsistencia = (activo: boolean) => {
   if (!empleadoActivo.value) return
+  if (enHoraAlmuerzo.value || enPausaProgramada.value) return
   if (activo) {
     if (entradaMarcada(empleadoActivo.value.id)) return
     if (salidaMarcada(empleadoActivo.value.id) && turnoSigueVigente(turnoDeHoy.value, ahora.value)) {
@@ -2863,6 +3043,62 @@ const aplicarColor = () => {
 .switch input:disabled + .switch-riel {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.switch.switch-almuerzo input:checked + .switch-riel {
+  background: #94a3b8;
+}
+
+.switch.switch-almuerzo input:disabled + .switch-riel {
+  opacity: 1;
+}
+
+.toggle-texto.en-hora-almuerzo span,
+.asistencia-almuerzo-estado strong {
+  color: #7c3aed;
+}
+
+.toggle-texto.en-hora-almuerzo small,
+.asistencia-almuerzo-estado small {
+  color: #6d28d9;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.toggle-texto.en-pausa span,
+.asistencia-flotante-pausado .asistencia-almuerzo-estado strong {
+  color: #f97316;
+}
+
+.toggle-texto.en-pausa small,
+.asistencia-flotante-pausado .asistencia-almuerzo-estado small {
+  color: #ea580c;
+}
+
+.asistencia-flotante.asistencia-flotante-almuerzo {
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 16px;
+}
+
+.asistencia-almuerzo-estado {
+  display: grid;
+  gap: 2px;
+  font-size: 0.82rem;
+  line-height: 1.2;
+}
+
+:global(ion-toast.aviso-almuerzo) {
+  --background: #7c3aed;
+  --button-color: #ffffff;
+  --color: #ffffff;
+}
+
+:global(ion-toast.aviso-pausa) {
+  --background: #f97316;
+  --button-color: #ffffff;
+  --color: #ffffff;
 }
 
 /* ── Accesos + tareas ── */

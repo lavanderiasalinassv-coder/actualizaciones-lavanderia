@@ -21,6 +21,18 @@ afterEach(() => {
 })
 
 describe('cálculo de horas de jornada', () => {
+  it('calcula avisos minuto a minuto durante los cinco minutos previos al fin', async () => {
+    const { minutosRestantesAvisoFin } = await cargarComposable()
+    const finMs = 1_000_000
+
+    expect(minutosRestantesAvisoFin(finMs, finMs - 5 * 60_000)).toBe(5)
+    expect(minutosRestantesAvisoFin(finMs, finMs - 4 * 60_000 - 1)).toBe(5)
+    expect(minutosRestantesAvisoFin(finMs, finMs - 4 * 60_000)).toBe(4)
+    expect(minutosRestantesAvisoFin(finMs, finMs - 1)).toBe(1)
+    expect(minutosRestantesAvisoFin(finMs, finMs)).toBeNull()
+    expect(minutosRestantesAvisoFin(finMs, finMs - 5 * 60_000 - 1)).toBeNull()
+  })
+
   it('limita las horas al fin del turno regular aunque el segmento siga abierto', async () => {
     const { useHorarios } = await cargarComposable()
     const horarios = useHorarios()
@@ -106,6 +118,65 @@ describe('cálculo de horas de jornada', () => {
     expect(horas).toBe(1.25)
   })
 
+  it('descuenta el almuerzo programado del tiempo pagado mientras sigue conectado', async () => {
+    const { useHorarios } = await cargarComposable()
+    const horarios = useHorarios()
+    horarios.turnos.value = [{
+      id: 'turno-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaInicio: '16:00',
+      horaFin: '19:00',
+      horaAlmuerzoInicio: '16:30',
+      horaAlmuerzoFin: '17:00',
+      libre: false,
+      horasExtra: false
+    }]
+
+    const horas = horarios.horasDeRegistro({
+      id: 'registro-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaEntrada: '2026-12-01T22:00:00.000Z',
+      horaSalida: '2026-12-02T01:00:00.000Z',
+      pagado: false,
+      segmentos: [{ inicio: '2026-12-01T22:00:00.000Z', fin: '2026-12-02T01:00:00.000Z' }]
+    })
+
+    expect(horas).toBe(2.5)
+  })
+
+  it('no descuenta dos veces el almuerzo si la desconexión ya cubrió ese intervalo', async () => {
+    const { useHorarios } = await cargarComposable()
+    const horarios = useHorarios()
+    horarios.turnos.value = [{
+      id: 'turno-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaInicio: '16:00',
+      horaFin: '19:00',
+      horaAlmuerzoInicio: '16:30',
+      horaAlmuerzoFin: '17:00',
+      libre: false,
+      horasExtra: false
+    }]
+
+    const horas = horarios.horasDeRegistro({
+      id: 'registro-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaEntrada: '2026-12-01T22:00:00.000Z',
+      horaSalida: '2026-12-02T01:00:00.000Z',
+      pagado: false,
+      segmentos: [
+        { inicio: '2026-12-01T22:00:00.000Z', fin: '2026-12-01T22:30:00.000Z' },
+        { inicio: '2026-12-01T23:00:00.000Z', fin: '2026-12-02T01:00:00.000Z' }
+      ]
+    })
+
+    expect(horas).toBe(2.5)
+  })
+
   it('trata una reconexión antes de un minuto como conexión y desde un minuto como pausa', async () => {
     const { useHorarios } = await cargarComposable()
     const horarios = useHorarios()
@@ -180,6 +251,61 @@ describe('cálculo de horas de jornada', () => {
 
     expect(tarde).toBeCloseTo(2 / 3)
     expect(falta).toBe(0)
+  })
+
+  it('convierte una falta retirada en conexión del turno y descuenta el almuerzo', async () => {
+    const { useHorarios } = await cargarComposable()
+    const horarios = useHorarios()
+    const turno = {
+      id: 'turno-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaInicio: '16:00',
+      horaFin: '17:00',
+      horaAlmuerzoInicio: '16:15',
+      horaAlmuerzoFin: '16:30',
+      libre: false,
+      horasExtra: false
+    }
+    horarios.turnos.value = [turno]
+
+    const registro = horarios.registrarConexionCompletaDeTurno(turno)
+
+    expect(registro).not.toBeNull()
+    if (!registro) throw new Error('No se creó la conexión del turno.')
+    expect(registro.segmentos).toEqual([{
+      inicio: '2026-12-01T22:00:00.000Z',
+      fin: '2026-12-01T23:00:00.000Z'
+    }])
+    expect(horarios.horasDeRegistro(registro)).toBe(0.75)
+  })
+
+  it('no convierte en conexión una jornada pagada o con conexión previa', async () => {
+    const { useHorarios } = await cargarComposable()
+    const horarios = useHorarios()
+    const turno = {
+      id: 'turno-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaInicio: '16:00',
+      horaFin: '17:00',
+      libre: false,
+      horasExtra: false
+    }
+    horarios.registros.value = [{
+      id: 'registro-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaEntrada: null,
+      horaSalida: null,
+      pagado: true,
+      segmentos: []
+    }]
+    expect(horarios.registrarConexionCompletaDeTurno(turno)).toBeNull()
+
+    horarios.registros.value[0].pagado = false
+    horarios.registros.value[0].horaEntrada = '2026-12-01T22:00:00.000Z'
+    expect(horarios.registrarConexionCompletaDeTurno(turno)).toBeNull()
   })
 
   it('limita el ajuste manual al tiempo realmente conectado', async () => {

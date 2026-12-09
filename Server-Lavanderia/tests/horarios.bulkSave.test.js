@@ -65,6 +65,7 @@ test("guarda notificaciones por lotes de hasta 100 filas", async () => {
     fecha: "2026-12-01",
     hora: "2026-12-01T18:00:00.000Z",
     mensaje: "Pausa registrada",
+    programada: true,
     leida: false,
     creadaAt: "2026-12-01T18:00:00.000Z",
   }));
@@ -79,4 +80,5 @@ test("guarda notificaciones por lotes de hasta 100 filas", async () => {
     1,
   ]);
   assert.equal(inserciones[1].parametros[0][0][0], "notificacion-100");
+  assert.equal(inserciones[1].parametros[0][0][9], 1);
 });
