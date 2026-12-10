@@ -479,8 +479,10 @@ ipcMain.handle("publicar-actualizacion", async () => {
     const decodificadorSalida = new StringDecoder("utf8");
     const limpiarTextoConsola = (texto) =>
       texto
+        .replace(/(?:\u001b|&#x0*1b;|\\x1b)\[[0-?]*[ -/]*[@-~]/gi, "")
         .replace(/\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g, "")
         .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+        .replace(/&#x0*1b;|\\x1b/gi, "")
         .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
         .replace(/[\u2500-\u257f]/g, "-")
         .replace(/[✓✔]/g, "[OK]")
@@ -499,11 +501,11 @@ ipcMain.handle("publicar-actualizacion", async () => {
     };
     const timeout = setTimeout(() => proceso.kill(), 30 * 60 * 1000);
     const procesarSalida = (fragmento) => {
-      salida = (salida + limpiarTextoConsola(decodificadorSalida.write(fragmento))).slice(-12000);
+      salida = (salida + decodificadorSalida.write(fragmento)).slice(-12000);
       const lineas = salida.split(/\r?\n/);
       salida = lineas.pop() || "";
       for (const linea of lineas) {
-        const texto = linea.replaceAll(token, "[oculto]").trim();
+        const texto = limpiarTextoConsola(linea.replaceAll(token, "[oculto]")).trim();
         if (!texto) continue;
         let porcentaje = progreso;
         const porcentajePublicado = texto.match(/\b(\d{1,3})%/);
@@ -530,7 +532,7 @@ ipcMain.handle("publicar-actualizacion", async () => {
       finalizado = true;
       clearTimeout(timeout);
       if (codigo !== 0) {
-        const detalle = salida.replaceAll(token, "[oculto]").slice(-2000);
+        const detalle = limpiarTextoConsola(salida.replaceAll(token, "[oculto]")).slice(-2000);
         emitir(
           `Error al publicar (código ${codigo ?? "desconocido"}). ${detalle}`,
           progreso,

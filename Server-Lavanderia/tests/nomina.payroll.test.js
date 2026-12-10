@@ -31,6 +31,9 @@ const conexion = {
         abierto: 1,
       }] : []];
     }
+    if (sql.includes("FROM usuarios_equipo WHERE id = ?")) {
+      return [[{ nombre: "Brayan" }]];
+    }
     if (sql.includes("FROM horarios_programacion_pago")) {
       if (!existeTablaProgramacion) {
         throw Object.assign(new Error("Missing horarios_programacion_pago"), {
@@ -207,6 +210,8 @@ test("records an advance atomically and allocates partial hours oldest-first", a
   assert.equal(actualizaciones[1][1], 0);
   assert.equal(movimientoInsertado[1], 30);
   assert.match(movimientoInsertado[2], /^Tipo: Nómina - Adelanto/);
+  assert.match(movimientoInsertado[2], /de Brayan$/);
+  assert.doesNotMatch(movimientoInsertado[2], /empleado-1/);
   assert.equal(movimientoInsertado[3], "turno-abierto");
   assert.equal(pagoInsertado[7], "adelanto");
   assert.equal(pagoInsertado[9], "solicitud-adelanto-1");
@@ -289,6 +294,7 @@ test("pays regular payroll only on schedule and rejects a second payment that da
   assert.equal(resultado.pago.tipo, "nomina");
   assert.equal(resultado.pago.monto, 60);
   assert.equal(resultado.saldoPendiente, 0);
+  assert.match(movimientoInsertado[2], /de Brayan$/);
   assert.equal(pagoInsertado[10], "2026-03-10");
 
   reiniciar();

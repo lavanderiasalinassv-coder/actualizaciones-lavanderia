@@ -154,7 +154,7 @@
               <div class="publicacion-terminal-cabecera"><span class="publicacion-terminal-luces"><i /><i /><i /></span><span>CONSOLA DE PUBLICACIÓN</span><span class="publicacion-terminal-en-vivo">{{ publicando ? 'EN VIVO' : 'FINALIZADO' }}</span></div>
               <div class="publicacion-console-layout">
                 <div class="publicacion-consola" aria-label="Salida del proceso de publicación" aria-live="polite">
-                  <p v-for="(linea, indice) in consolaPublicacion" :key="indice"><span class="publicacion-terminal-prompt">&gt;</span>{{ linea }}</p>
+                  <p v-for="(linea, indice) in consolaPublicacion" :key="indice"><span class="publicacion-terminal-prompt">$</span>{{ linea }}</p>
                 </div>
                 <div class="publicacion-mascota" :class="{ 'publicacion-mascota-finalizada': !publicando }" aria-hidden="true">
                   <span class="publicacion-mascota-destello">✦</span>
@@ -274,6 +274,14 @@ const textoProgreso = ref('Preparando publicación…')
 const consolaPublicacion = ref<string[]>([])
 let quitarListenerProgreso: (() => void) | undefined
 
+const limpiarLineaConsola = (texto: string) => texto
+  .replace(/(?:\u001b|&#x0*1b;|\\x1b)\[[0-?]*[ -/]*[@-~]/gi, '')
+  .replace(/&#x0*1b;|\\x1b/gi, '')
+  .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
+  .replace(/[\u2500-\u257f]/g, '|')
+  .replace(/\s{2,}/g, ' ')
+  .trim()
+
 const abrirModalPublicacion = () => {
   modalPublicacionAbierto.value = true
   estadoPublicacion.value = 'inicial'
@@ -368,8 +376,9 @@ onMounted(async () => {
   puedePublicar.value = Boolean(await electronAPI?.puedePublicarActualizacion?.().catch(() => false))
   quitarListenerProgreso = electronAPI?.onProgresoPublicacion?.(({ texto, porcentaje }) => {
     porcentajeProgreso.value = porcentaje
-    textoProgreso.value = texto
-    if (texto) consolaPublicacion.value = [...consolaPublicacion.value.slice(-39), texto]
+    const lineaLimpia = limpiarLineaConsola(texto)
+    textoProgreso.value = lineaLimpia || textoProgreso.value
+    if (lineaLimpia) consolaPublicacion.value = [...consolaPublicacion.value.slice(-39), lineaLimpia]
   })
 })
 

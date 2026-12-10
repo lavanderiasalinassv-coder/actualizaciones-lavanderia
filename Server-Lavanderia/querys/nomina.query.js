@@ -340,6 +340,15 @@ const registrarPagoNomina = async ({
       return existenteTrasBloquear;
     }
 
+    const [[empleado]] = await conexion.query(
+      "SELECT nombre FROM usuarios_equipo WHERE id = ? LIMIT 1",
+      [empleadoId],
+    );
+    const empleadoNombre = String(empleado?.nombre ?? "").trim();
+    if (!empleadoNombre) {
+      throw new AppError("No se encontró el nombre del empleado para registrar el gasto de nómina.", 404);
+    }
+
     let programacion;
     if (tipo === "nomina") {
       const [[programacionRow]] = await conexion.query(
@@ -452,7 +461,7 @@ const registrarPagoNomina = async ({
     const movimientoId = randomUUID();
     const fechaActual = fechaNegocio(ahora);
     const montoPagado = centavosPagar / 100;
-    const concepto = `Tipo: Nómina - ${tipo === "nomina" ? "Pago regular" : "Adelanto"} de ${empleadoId}`;
+    const concepto = `Tipo: Nómina - ${tipo === "nomina" ? "Pago regular" : "Adelanto"} de ${empleadoNombre}`;
     const usuarioLimpio = String(usuario || "").trim() || "Sistema de nómina";
     await conexion.query(
       `INSERT INTO movimientos_caja
