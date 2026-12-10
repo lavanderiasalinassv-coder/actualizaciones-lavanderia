@@ -1,5 +1,11 @@
 <template>
   <AppShell>
+    <TareasCompletadasAviso
+      v-if="route.path === '/tabs/principal'"
+      :active="true"
+      :pending-count="tareasPendientes.length"
+      :completed-count="tareasCompletadas.length"
+    />
     <div class="home-page">
     <section
       v-if="usaVistaBienvenidaLateral"
@@ -225,13 +231,30 @@
 
         </div>
 
-        <div class="tareas-card" :class="{ 'usuario-scroll': !esAdministrador }">
+        <div
+          ref="tareasSeccionRef"
+          class="tareas-card"
+          :class="{
+            'usuario-scroll': !esAdministrador,
+            'tareas-resaltadas': resaltarSeccionTareas,
+            'tareas-con-pendientes': tieneTareasPendientes
+          }"
+        >
+          <span
+            v-if="resaltarSeccionTareas"
+            class="tareas-indicador-mano"
+            role="img"
+            aria-label="Sección de tareas"
+          >👇</span>
           <div class="tareas-header">
             <span class="tareas-title">
-              <ion-icon :icon="createOutline" />
-              tareas
+              <span class="tareas-icono"><ion-icon :icon="clipboardOutline" /></span>
+              <span class="tareas-title-copy">
+                <span class="tareas-titulo-texto">Tareas</span>
+                <small class="tareas-sub">{{ esAdministrador ? 'Resumen del equipo' : 'Tus tareas asignadas' }}</small>
+              </span>
             </span>
-            <button v-if="esAdministrador" class="tareas-btn" :disabled="funcionesBloqueadas" @click="irA('/tabs/tareas')">
+            <button class="tareas-btn" @click="irA('/tabs/tareas')">
               <ion-icon :icon="checkmarkCircleOutline" />
               Administrar tareas
             </button>
@@ -242,13 +265,13 @@
             <p class="tareas-vacio-titulo">No hay tareas para mostrar</p>
           </div>
 
-          <ul v-else class="tareas-lista">
-            <li v-for="t in tareasPrincipales" :key="t.id" class="tarea-item" :class="{ bloqueada: funcionesBloqueadas }" @click="abrirModalTarea(t)">
+          <ul v-else id="principal-tareas-lista" class="tareas-lista">
+            <li v-for="t in tareasPrincipales" :key="t.id" class="tarea-item" :class="{ bloqueada: funcionesBloqueadas, completada: t.completada }" @click="abrirModalTarea(t)">
               <div class="tarea-info">
                 <span class="tarea-texto" :class="{ hecha: t.completada }">
                   {{ t.emoji }} {{ t.titulo }}
                 </span>
-                <small>{{ t.asignadaANombre }}</small>
+                <small v-if="esAdministrador">{{ t.asignadaANombre }}</small>
               </div>
               <button
                 class="tarea-accion-btn"
@@ -261,9 +284,16 @@
               </button>
             </li>
           </ul>
-          <p v-if="esAdministrador && tareasVisibles.length > tareasPrincipales.length" class="tareas-extra">
-            +{{ tareasVisibles.length - tareasPrincipales.length }} tareas más en la página de tareas
-          </p>
+          <button
+            v-if="esAdministrador && tareasVisibles.length > 4"
+            class="tareas-extra"
+            type="button"
+            aria-controls="principal-tareas-lista"
+            :aria-expanded="mostrarTodasLasTareas"
+            @click="alternarTodasLasTareas"
+          >
+            {{ mostrarTodasLasTareas ? 'Ver menos' : 'Ver más' }}
+          </button>
         </div>
       </div>
     </div>
@@ -352,7 +382,7 @@
             <span class="tarea-modal-emoji">{{ tareaSeleccionada.emoji }}</span>
             <div>
               <p class="tarea-modal-titulo">{{ tareaSeleccionada.titulo }}</p>
-              <p class="tarea-modal-meta">Asignada a: {{ tareaSeleccionada.asignadaANombre }}</p>
+              <p v-if="esAdministrador" class="tarea-modal-meta">Asignada a: {{ tareaSeleccionada.asignadaANombre }}</p>
             </div>
           </div>
 
@@ -951,9 +981,10 @@
 
 <script setup lang="ts">
 import { IonButton, IonIcon, IonModal, onIonViewWillEnter, toastController } from '@ionic/vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
+import TareasCompletadasAviso from '@/components/TareasCompletadasAviso.vue'
 import { useSesion } from '@/composables/useSesion'
 import { minutosRestantesAvisoFin, useHorarios } from '@/composables/Usehorarios'
 import { useTareas, type TareaAsignada } from '@/composables/useTareas'
@@ -974,6 +1005,7 @@ import {
   businessOutline,
   calendarClearOutline,
   checkmarkCircleOutline,
+  clipboardOutline,
   closeOutline,
   cutOutline,
   createOutline,
@@ -1004,6 +1036,36 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const tareasSeccionRef = ref<HTMLElement | null>(null)
+const resaltarSeccionTareas = ref(false)
+let temporizadorResaltadoTareas: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  () => route.query.verTareasPendientes,
+  async (valor) => {
+    if (valor !== '1') return
+    await nextTick()
+    tareasSeccionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    resaltarSeccionTareas.value = true
+    if (temporizadorResaltadoTareas) clearTimeout(temporizadorResaltadoTareas)
+    temporizadorResaltadoTareas = setTimeout(() => {
+      resaltarSeccionTareas.value = false
+      temporizadorResaltadoTareas = null
+    }, 3000)
+    await router.replace({
+      path: route.path,
+      query: { ...route.query, verTareasPendientes: undefined }
+    }).catch((error) => {
+      console.error('No se pudo limpiar el indicador de tareas en Principal:', error)
+    })
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  if (temporizadorResaltadoTareas) clearTimeout(temporizadorResaltadoTareas)
+})
+
 const navegando = ref(false)
 const { turno, cargarTurno, verificarTurnosAntiguosAbiertos } = useTurno()
 const { ordenes, cargarOrdenes, error: errorCargaOrdenes } = useOrdenes()
@@ -1166,6 +1228,7 @@ const irA = async (r: string) => {
   const rutasSinRestriccionDeTurno = new Set([
     '/tabs/calendario',
     '/tabs/horarios',
+    '/tabs/tareas',
     '/tabs/guia',
     '/tabs/reportes'
   ])
@@ -1707,7 +1770,7 @@ const accesos = computed<AccesoDirecto[]>(() => {
   const rolActual: RolAcceso = rol.value === 'admin' ? 'administrador' : (rol.value as RolAcceso)
   const orden = new Map(apariencia.principalAccesosOrden.map((ruta, index) => [ruta, index]))
   return OPCIONES_ACCESO_PRINCIPAL
-    .filter((opcion) => opcion.roles.includes(rolActual))
+    .filter((opcion) => opcion.route !== '/tabs/tareas' && opcion.roles.includes(rolActual))
     .sort((a, b) => (orden.get(a.route) ?? Number.MAX_SAFE_INTEGER) - (orden.get(b.route) ?? Number.MAX_SAFE_INTEGER))
 })
 
@@ -1931,9 +1994,18 @@ const onToggleAsistencia = (activo: boolean) => {
     registrarSalida(empleadoActivo.value.id)
   }
 }
-const { tareasVisibles, completarTarea, cargarTareas } = useTareas()
+const { tareasVisibles, tareasPendientes, tareasCompletadas, completarTarea, cargarTareas } = useTareas()
+const mostrarTodasLasTareas = ref(false)
 const tareasPrincipales = computed(() =>
-  esAdministrador.value ? tareasVisibles.value.slice(0, 4) : tareasVisibles.value
+  esAdministrador.value && !mostrarTodasLasTareas.value
+    ? tareasVisibles.value.slice(0, 4)
+    : tareasVisibles.value
+)
+const alternarTodasLasTareas = () => {
+  mostrarTodasLasTareas.value = !mostrarTodasLasTareas.value
+}
+const tieneTareasPendientes = computed(() =>
+  tareasPrincipales.value.some((tarea) => !tarea.completada)
 )
 
 const mostrarModalTarea = ref(false)
@@ -3308,11 +3380,83 @@ const aplicarColor = () => {
 .tareas-card {
   grid-area: tasks;
   background: #ffffff;
+  position: relative;
+  isolation: isolate;
   border: 1px solid rgba(10, 31, 56, 0.08);
   border-radius: 18px;
   padding: 20px;
   box-shadow: 0 4px 12px rgba(10, 31, 56, 0.05);
   min-height: 220px;
+}
+
+@property --tareas-borde-angulo-principal {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.tareas-card.tareas-con-pendientes::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--tareas-borde-angulo-principal),
+    transparent 0deg,
+    color-mix(in srgb, var(--app-shell-header-color, #072346) 38%, transparent) 18deg,
+    var(--app-shell-header-color, #072346) 32deg,
+    color-mix(in srgb, var(--app-shell-header-color, #072346) 40%, transparent) 50deg,
+    transparent 72deg 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: correr-borde-tareas-principal 3s linear infinite;
+}
+
+@keyframes correr-borde-tareas-principal {
+  to {
+    --tareas-borde-angulo-principal: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tareas-card.tareas-con-pendientes::after {
+    animation: none;
+    background: color-mix(in srgb, var(--app-shell-header-color, #072346) 55%, transparent);
+  }
+}
+
+.tareas-card.tareas-resaltadas {
+  outline: 3px solid #38bdf8;
+  outline-offset: 3px;
+  animation: brillo-tareas-principal 0.9s ease-in-out 4;
+}
+
+.tareas-indicador-mano {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 24px;
+  font-size: 2rem;
+  line-height: 1;
+  pointer-events: none;
+  animation: indicar-tareas 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes indicar-tareas {
+  to {
+    transform: translateY(7px);
+  }
+}
+
+@keyframes brillo-tareas-principal {
+  50% {
+    outline-color: #facc15;
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.26), 0 0 28px rgba(56, 189, 248, 0.48);
+  }
 }
 
 .tareas-card.usuario-scroll {
@@ -5623,6 +5767,214 @@ const aplicarColor = () => {
 
   .aviso-html-toolbar {
     padding: 12px;
+  }
+}
+
+.tareas-card {
+  padding: clamp(14px, 1.7vw, 20px);
+  border: 1px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 14%, #ffffff);
+  border-radius: 22px;
+  background: linear-gradient(
+    155deg,
+    #ffffff,
+    color-mix(in srgb, var(--app-shell-header-color, #072346) 3%, #ffffff)
+  );
+  box-shadow: 0 12px 28px rgba(10, 31, 56, 0.075);
+}
+
+.tareas-header {
+  gap: 14px;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 12%, #ffffff);
+}
+
+.tareas-title {
+  min-width: 0;
+  gap: 12px;
+}
+
+.tareas-icono {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  place-items: center;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 10%, #ffffff);
+  color: var(--app-shell-header-color, #072346);
+}
+
+.tareas-icono ion-icon {
+  color: var(--app-shell-header-color, #072346);
+  font-size: 21px;
+}
+
+.tareas-title-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.tareas-titulo-texto {
+  color: #123a66;
+  font-size: 1.08rem;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.tareas-sub {
+  color: #71849a;
+  font-size: 0.73rem;
+  font-weight: 600;
+}
+
+.tareas-btn {
+  min-height: 42px;
+  padding: 0 15px;
+  border: 1px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 18%, #ffffff);
+  border-radius: 12px;
+  background: var(--app-shell-header-color, #072346);
+  box-shadow: 0 5px 13px color-mix(in srgb, var(--app-shell-header-color, #072346) 19%, transparent);
+  color: var(--app-shell-header-text-color, #ffffff);
+  font-weight: 800;
+  transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.tareas-btn:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 84%, #000000);
+  box-shadow: 0 8px 17px color-mix(in srgb, var(--app-shell-header-color, #072346) 24%, transparent);
+}
+
+.tareas-btn:focus-visible,
+.tarea-accion-btn:focus-visible,
+.tareas-extra:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 30%, #ffffff);
+  outline-offset: 2px;
+}
+
+.tareas-lista {
+  gap: 10px;
+}
+
+.tareas-card.usuario-scroll .tareas-lista {
+  scrollbar-color: color-mix(in srgb, var(--app-shell-header-color, #072346) 28%, #ffffff) transparent;
+  scrollbar-width: thin;
+}
+
+.tarea-item {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(18, 58, 102, 0.09);
+  border-left: 4px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 48%, #ffffff);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 3%, #ffffff);
+  box-shadow: 0 3px 9px rgba(10, 31, 56, 0.035);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.tarea-item:hover:not(.bloqueada) {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--app-shell-header-color, #072346) 22%, #ffffff);
+  box-shadow: 0 7px 16px rgba(10, 31, 56, 0.075);
+}
+
+.tarea-item.completada {
+  border-left-color: #42a477;
+  background: linear-gradient(100deg, #f3fbf6, #ffffff);
+}
+
+.tarea-info {
+  min-width: 0;
+  gap: 4px;
+}
+
+.tarea-info small {
+  color: #71849a;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.tarea-texto {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.tarea-accion-btn {
+  flex: 0 0 auto;
+  padding: 8px 11px;
+  border-color: color-mix(in srgb, var(--app-shell-header-color, #072346) 20%, #ffffff);
+  border-radius: 10px;
+  color: var(--app-shell-header-color, #072346);
+  font-weight: 800;
+  transition: background 150ms ease, transform 150ms ease;
+}
+
+.tarea-accion-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 8%, #ffffff);
+}
+
+.tareas-vacio {
+  min-height: 145px;
+  border: 1px dashed color-mix(in srgb, var(--app-shell-header-color, #072346) 22%, #ffffff);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 3%, #ffffff);
+}
+
+.tareas-vacio-icon {
+  color: color-mix(in srgb, var(--app-shell-header-color, #072346) 42%, #ffffff);
+}
+
+.tareas-extra {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--app-shell-header-color, #072346) 16%, #ffffff);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 5%, #ffffff);
+  color: var(--app-shell-header-color, #072346);
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.tareas-extra:hover {
+  border-color: color-mix(in srgb, var(--app-shell-header-color, #072346) 28%, #ffffff);
+  background: color-mix(in srgb, var(--app-shell-header-color, #072346) 9%, #ffffff);
+}
+
+@media (max-width: 560px) {
+  .tareas-header {
+    align-items: center;
+    gap: 10px;
+  }
+
+  .tareas-title {
+    flex: 1 1 140px;
+  }
+
+  .tareas-btn {
+    min-height: 40px;
+    padding: 0 11px;
+    font-size: 0.74rem;
+  }
+
+  .tarea-item {
+    gap: 8px;
+    padding: 11px;
+  }
+}
+
+@media (max-width: 380px) {
+  .tareas-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .tareas-btn {
+    justify-content: center;
   }
 }
 </style>

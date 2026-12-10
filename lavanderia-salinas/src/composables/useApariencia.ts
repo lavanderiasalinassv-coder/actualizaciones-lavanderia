@@ -244,8 +244,9 @@ export function useApariencia() {
       body: JSON.stringify(configuracionCompartida)
     })
 
+    const resultado = await respuesta.json().catch(() => null) as { error?: string } | null
     if (!respuesta.ok) {
-      throw new Error('No se pudo guardar la apariencia en el servidor.')
+      throw new Error(resultado?.error ?? 'No se pudo guardar la apariencia en el servidor.')
     }
 
     Object.assign(apariencia, configuracion)

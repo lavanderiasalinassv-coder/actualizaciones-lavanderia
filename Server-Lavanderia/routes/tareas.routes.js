@@ -5,6 +5,7 @@ const {
   crearTareaController,
   completarTareaController,
   reasignarTareaController,
+  actualizarTareaController,
   eliminarTareaController,
   limpiarCompletadasController,
 } = require("../controllers/tareas.controller");
@@ -16,6 +17,7 @@ router.get("/:id", obtenerTarea);
 router.post("/", crearTareaController);
 router.patch("/:id/completar", completarTareaController);
 router.patch("/:id/reasignar", reasignarTareaController);
+router.patch("/:id", actualizarTareaController);
 router.delete("/completadas", limpiarCompletadasController);
 router.delete("/:id", eliminarTareaController);
 

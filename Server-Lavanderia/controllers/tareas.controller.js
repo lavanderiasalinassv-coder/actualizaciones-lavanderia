@@ -5,6 +5,7 @@ const {
   crearTarea,
   completarTarea,
   reasignarTarea,
+  actualizarTarea,
   eliminarTarea,
   limpiarCompletadas,
 } = require("../querys/tareas.query");
@@ -114,6 +115,16 @@ const reasignarTareaController = async (req, res) => {
   }
 };
 
+const actualizarTareaController = async (req, res) => {
+  try {
+    const usuarioActual = obtenerUsuarioActual(req);
+    const tarea = await actualizarTarea(req.params.id, req.body, usuarioActual);
+    res.status(200).json(tarea);
+  } catch (error) {
+    manejarError(res, error);
+  }
+};
+
 const eliminarTareaController = async (req, res) => {
   try {
     const usuarioActual = obtenerUsuarioActual(req);
@@ -140,6 +151,7 @@ module.exports = {
   crearTareaController,
   completarTareaController,
   reasignarTareaController,
+  actualizarTareaController,
   eliminarTareaController,
   limpiarCompletadasController,
 };

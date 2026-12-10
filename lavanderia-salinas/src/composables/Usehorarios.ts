@@ -23,6 +23,7 @@ export interface RegistroJornada {
   horaEntrada: string | null // ISO
   horaSalida: string | null // ISO
   pagado: boolean
+  horasPagadas?: number
   horasAjustadas?: number
   salidaAutomatica?: boolean
   segmentos?: Array<{
@@ -47,6 +48,12 @@ export interface TurnoProgramado {
 
 export type PeriodoPago = 'semanal' | 'quincenal'
 
+export interface ProgramacionPago {
+  frecuencia: 'semanal' | 'quincenal' | 'mensual'
+  diaSemana?: number
+  diaMes?: number
+}
+
 export interface PagoRealizado {
   id: string
   empleadoId: string
@@ -54,6 +61,24 @@ export interface PagoRealizado {
   monto: number
   horas: number
   registrosIds: string[]
+  fechasPagadas?: string[]
+  tipo?: 'nomina' | 'adelanto'
+}
+
+export interface ResultadoPagoNomina {
+  pago: PagoRealizado
+  movimiento: {
+    id: string
+    tipo: 'gasto'
+    monto: number
+    concepto: string
+    turnoId: string
+    numeroCaja: number
+    usuario: string
+    creadoAt: string
+  } | null
+  repetido: boolean
+  saldoPendiente: number
 }
 
 export interface EstadoPuntualidad {
@@ -172,6 +197,8 @@ function generarId() {
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
+const solicitudesPagoRegularPendientes = new Map<string, string>()
+
 const formatearMinutosComoHoras = (minutos: number) => {
   const total = Math.max(0, Math.floor(minutos))
   const horas = Math.floor(total / 60)
@@ -218,15 +245,24 @@ const pagos = ref<PagoRealizado[]>([])
 const periodoPago = ref<PeriodoPago>('semanal')
 const notificaciones = ref<NotificacionHorario[]>([])
 const pagoPorHoraConfig = ref<Record<string, number>>({})
+const programacionPagoConfig = ref<Record<string, ProgramacionPago>>({})
 
 const cargando = ref(false)
 const error = ref<string | null>(null)
 let estadoCargado = false
 let watchersInstalados = false
+let cargaHorariosEnCurso: Promise<void> | null = null
 
 /** Carga inicial (o forzada) del estado completo desde el servidor */
-async function cargarHorarios(forzar = false) {
-  if (estadoCargado && !forzar) return
+function cargarHorarios(forzar = false): Promise<void> {
+  if (estadoCargado && !forzar) return Promise.resolve()
+  if (cargaHorariosEnCurso) return cargaHorariosEnCurso
+
+  cargaHorariosEnCurso = cargarEstadoHorarios()
+  return cargaHorariosEnCurso
+}
+
+async function cargarEstadoHorarios() {
   cargando.value = true
   error.value = null
   try {
@@ -236,6 +272,7 @@ async function cargarHorarios(forzar = false) {
       pagos: PagoRealizado[]
       notificaciones: NotificacionHorario[]
       pagoPorHora: Record<string, number>
+      programacionPago?: Record<string, ProgramacionPago>
       periodoPago: PeriodoPago
     }>('/horarios/estado')
 
@@ -244,6 +281,7 @@ async function cargarHorarios(forzar = false) {
     pagos.value = estado.pagos
     notificaciones.value = estado.notificaciones
     pagoPorHoraConfig.value = estado.pagoPorHora
+    programacionPagoConfig.value = estado.programacionPago ?? {}
     periodoPago.value = estado.periodoPago
 
     estadoCargado = true
@@ -253,6 +291,7 @@ async function cargarHorarios(forzar = false) {
     throw err
   } finally {
     cargando.value = false
+    cargaHorariosEnCurso = null
   }
 }
 
@@ -313,6 +352,16 @@ function instalarWatchers() {
     (v) => conDebounce('pago-por-hora', () => {
       api('/horarios/pago-por-hora', { method: 'PUT', body: JSON.stringify(v) }).catch((err) => {
         console.error('No se pudo guardar el pago por hora:', err)
+      })
+    }),
+    { deep: true }
+  )
+
+  watch(
+    programacionPagoConfig,
+    (v) => conDebounce('programacion-pago', () => {
+      api('/horarios/programacion-pago', { method: 'PUT', body: JSON.stringify(v) }).catch((err) => {
+        console.error('No se pudo guardar la programación de pago:', err)
       })
     }),
     { deep: true }
@@ -394,6 +443,45 @@ export function useHorarios() {
 
   const actualizarPagoPorHora = (empleadoId: string, monto: number) => {
     pagoPorHoraConfig.value[empleadoId] = Math.max(monto, 0)
+  }
+
+  const guardarPagoPorHoraAhora = async () => {
+    await nextTick()
+    cancelarDebounce('pago-por-hora')
+    await api('/horarios/pago-por-hora', {
+      method: 'PUT',
+      body: JSON.stringify(pagoPorHoraConfig.value)
+    })
+  }
+
+  const actualizarProgramacionPago = (empleadoId: string, programacion: ProgramacionPago) => {
+    programacionPagoConfig.value[empleadoId] = { ...programacion }
+  }
+
+  const guardarProgramacionPagoAhora = async () => {
+    await nextTick()
+    cancelarDebounce('programacion-pago')
+    await api('/horarios/programacion-pago', {
+      method: 'PUT',
+      body: JSON.stringify(programacionPagoConfig.value)
+    })
+  }
+
+  const crearSolicitudPagoNomina = () => generarId()
+
+  const registrarPagoNomina = async (solicitud: {
+    solicitudId: string
+    empleadoId: string
+    tipo: 'nomina' | 'adelanto'
+    monto?: number
+    usuario?: string
+  }): Promise<ResultadoPagoNomina> => {
+    const resultado = await api<ResultadoPagoNomina>('/horarios/pagos/registrar', {
+      method: 'POST',
+      body: JSON.stringify(solicitud)
+    })
+    await cargarHorarios(true)
+    return resultado
   }
 
   const agregarNotificacion = (notificacion: Omit<NotificacionHorario, 'id' | 'creadaAt' | 'leida'>) => {
@@ -1043,6 +1131,14 @@ export function useHorarios() {
     return horasDeRegistro(r, hasta) * emp.pagoPorHora
   }
 
+  const horasPendientesDeRegistro = (registro: RegistroJornada, hasta: Date = new Date()) => {
+    const horas = horasDeRegistro(registro, hasta)
+    const horasPagadas = registro.pagado
+      ? horas
+      : Math.max(0, Number(registro.horasPagadas) || 0)
+    return Math.max(0, horas - horasPagadas)
+  }
+
   const registrosDe = (empleadoId: string) =>
     computed(() =>
       registros.value
@@ -1058,39 +1154,26 @@ export function useHorarios() {
     registros.value.filter((r) => r.empleadoId === empleadoId && !r.pagado)
 
   const horasPendientesDe = (empleadoId: string, hasta: Date = new Date()) =>
-    registrosPendientesDe(empleadoId).reduce((acc, r) => acc + horasDeRegistro(r, hasta), 0)
+    registrosPendientesDe(empleadoId).reduce((acc, r) => acc + horasPendientesDeRegistro(r, hasta), 0)
 
-  const montoPendienteDe = (empleadoId: string) =>
-    registrosPendientesDe(empleadoId).reduce((acc, r) => acc + montoDeRegistro(r), 0)
+  const montoPendienteDe = (empleadoId: string) => {
+    const pagoPorHora = empleados.value.find((empleado) => empleado.id === empleadoId)?.pagoPorHora ?? 0
+    const monto = registrosPendientesDe(empleadoId).reduce(
+      (total, registro) => total + horasPendientesDeRegistro(registro) * pagoPorHora,
+      0
+    )
+    return Math.round((monto + Number.EPSILON) * 100) / 100
+  }
 
   /* ---------- Pago (semanal / quincenal, con reinicio) — solo vista administrador ---------- */
 
   /** Marca como pagado todo lo pendiente del empleado y reinicia el conteo */
-  const marcarComoPagado = (empleadoId: string): PagoRealizado | null => {
-    const pendientes = registrosPendientesDe(empleadoId)
-    if (pendientes.length === 0) return null
-
-    const ahora = new Date()
-    const horas = pendientes.reduce((acc, r) => acc + horasDeRegistro(r, ahora), 0)
-    const monto = pendientes.reduce((acc, r) => acc + montoDeRegistro(r, ahora), 0)
-
-    pendientes.forEach((r) => (r.pagado = true))
-
-    const pago: PagoRealizado = {
-      id: generarId(),
-      empleadoId,
-      fecha: new Date().toISOString(),
-      monto,
-      horas,
-      registrosIds: pendientes.map((r) => r.id),
-    }
-    pagos.value.unshift(pago)
-
-    // Reinicia los registros del ciclo pagado, pero conserva los turnos programados
-    // para que sigan apareciendo en el calendario.
-    registros.value = registros.value.filter((r) => r.empleadoId !== empleadoId)
-    notificaciones.value = notificaciones.value.filter((n) => n.empleadoId !== empleadoId)
-
+  const marcarComoPagado = async (empleadoId: string, usuario?: string): Promise<PagoRealizado | null> => {
+    if (montoPendienteDe(empleadoId) <= 0) return null
+    const solicitudId = solicitudesPagoRegularPendientes.get(empleadoId) ?? crearSolicitudPagoNomina()
+    solicitudesPagoRegularPendientes.set(empleadoId, solicitudId)
+    const { pago } = await registrarPagoNomina({ solicitudId, empleadoId, tipo: 'nomina', usuario })
+    solicitudesPagoRegularPendientes.delete(empleadoId)
     return pago
   }
 
@@ -1139,6 +1222,11 @@ export function useHorarios() {
     empleados,
     refrescarPersonal,
     actualizarPagoPorHora,
+    guardarPagoPorHoraAhora,
+    actualizarProgramacionPago,
+    guardarProgramacionPagoAhora,
+    crearSolicitudPagoNomina,
+    registrarPagoNomina,
     encontrarEmpleadoPara,
 
     // estado propio de horarios
@@ -1146,6 +1234,7 @@ export function useHorarios() {
     turnos,
     pagos,
     periodoPago,
+    programacionPago: programacionPagoConfig,
 
     // marcaje
     registroDeHoy,
@@ -1173,6 +1262,7 @@ export function useHorarios() {
     // cálculo (uso administrativo)
     horasConectadasDeRegistro,
     horasDeRegistro,
+    horasPendientesDeRegistro,
     montoDeRegistro,
     registrosDe,
     registrosPendientesDe,

@@ -8,6 +8,8 @@ const {
   guardarNotificaciones,
   guardarPagoPorHora,
   guardarPeriodoPago,
+  guardarProgramacionPago,
+  registrarPagoNomina,
 } = require("../controllers/horarios.controller");
 
 const router = Router();
@@ -20,5 +22,7 @@ router.put("/horarios/pagos", guardarPagos);
 router.put("/horarios/notificaciones", guardarNotificaciones);
 router.put("/horarios/pago-por-hora", guardarPagoPorHora);
 router.put("/horarios/periodo", guardarPeriodoPago);
+router.put("/horarios/programacion-pago", guardarProgramacionPago);
+router.post("/horarios/pagos/registrar", registrarPagoNomina);
 
 module.exports = router;

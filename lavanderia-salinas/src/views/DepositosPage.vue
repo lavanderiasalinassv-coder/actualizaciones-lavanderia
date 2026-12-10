@@ -210,7 +210,7 @@ import { getApiBaseUrl } from '@/composables/useApiConfig'
 import { useSesion } from '@/composables/useSesion'
 
 const { turno } = useTurno()
-const { rol } = useSesion()
+const { rol, usuarioActual } = useSesion()
 const { depositos, registrarDeposito, editarDeposito, eliminarDeposito } = useCajaMovimientos()
 const { historialCierres: cierres, cargarHistorial } = useHistorialCierres()
 const { empleados, refrescarPersonal, horasPendientesDe, montoPendienteDe, marcarComoPagado } = useHorarios()
@@ -397,11 +397,16 @@ const subirComprobante = async (event: Event) => {
   }
 }
 
-const marcarPago = (empleadoId: string) => {
-  const pago = marcarComoPagado(empleadoId)
-  if (pago) {
-    mensaje.value = 'Pago de empleado marcado correctamente.'
-    esError.value = false
+const marcarPago = async (empleadoId: string) => {
+  try {
+    const pago = await marcarComoPagado(empleadoId, usuarioActual.value?.nombre)
+    if (pago) {
+      mensaje.value = 'Pago de empleado marcado correctamente.'
+      esError.value = false
+    }
+  } catch (error) {
+    mensaje.value = error instanceof Error ? error.message : 'No se pudo registrar el pago de nómina.'
+    esError.value = true
   }
 }
 

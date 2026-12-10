@@ -1,6 +1,7 @@
 const {
   obtenerApariencia,
   guardarApariencia,
+  RUTAS_ACCESO_PRINCIPAL_PREDETERMINADAS,
 } = require("../querys/apariencia.query");
 const { v2: cloudinary } = require("cloudinary");
 
@@ -42,20 +43,9 @@ const TEMAS_LOGIN = new Set([
   "minimal",
 ]);
 const POSICIONES_SALI_AI = new Set(["left", "right"]);
-const RUTAS_ACCESO_PRINCIPAL = new Set([
-  "/tabs/home",
-  "/tabs/ordenes",
-  "/tabs/reportes",
-  "/tabs/calendario",
-  "/tabs/clientes",
-  "/tabs/productos",
-  "/tabs/inventario",
-  "/tabs/promociones",
-  "/tabs/facturas",
-  "/tabs/equipo",
-  "/tabs/horarios",
-  "/tabs/configuracion",
-]);
+const RUTAS_ACCESO_PRINCIPAL = new Set(
+  RUTAS_ACCESO_PRINCIPAL_PREDETERMINADAS,
+);
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,

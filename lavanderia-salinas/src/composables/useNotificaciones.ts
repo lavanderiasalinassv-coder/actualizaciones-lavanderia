@@ -90,7 +90,10 @@ export function useNotificaciones() {
     return respuesta.status === 204 ? null : respuesta.json()
   }
 
-  const cargarProblemas = async () => {
+  const cargarProblemas = async (usuarioIdEsperado?: string) => {
+    const usuarioId = usuarioActual.value?.id
+    if (!usuarioId || (usuarioIdEsperado && usuarioId !== usuarioIdEsperado)) return
+
     try {
       const ruta = esModoDesarrollador.value
         ? '/notificaciones/problemas'
@@ -129,6 +132,8 @@ export function useNotificaciones() {
         // El desarrollador consulta exclusivamente su historial de envíos;
         // nunca la bandeja de destinatarios.
         const avisos = await solicitar('/notificaciones/enviados') as NotificacionApi[]
+        if (usuarioActual.value?.id !== usuarioId) return
+
         notificacionesUsuario.value = avisos.map(aviso => ({
           id: aviso.id,
           titulo: aviso.titulo,
@@ -142,7 +147,7 @@ export function useNotificaciones() {
           destinatarioId: aviso.destinatarioId,
           imagenUrl: aviso.imagenUrl
         }))
-        await cargarProblemas()
+        await cargarProblemas(usuarioId)
       } catch (error) {
         console.error('No se pudieron cargar las notificaciones:', error)
       } finally {
@@ -153,6 +158,8 @@ export function useNotificaciones() {
     cargando.value = true
     try {
       const avisos = await solicitar('/notificaciones') as NotificacionApi[]
+      if (usuarioActual.value?.id !== usuarioId) return
+
       notificacionesUsuario.value = avisos.map(aviso => ({
         id: aviso.id,
         titulo: aviso.titulo,
@@ -166,7 +173,7 @@ export function useNotificaciones() {
         destinatarioId: aviso.destinatarioId,
         imagenUrl: aviso.imagenUrl
       }))
-      await cargarProblemas()
+      await cargarProblemas(usuarioId)
     } catch (error) {
       console.error('No se pudieron cargar las notificaciones:', error)
     } finally {

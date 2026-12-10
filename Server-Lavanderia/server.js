@@ -262,6 +262,43 @@ async function migratePaymentColumns() {
   }
 }
 
+async function migrateNominaPayroll() {
+  const [columnasHoras] = await pool.query(
+    "SHOW COLUMNS FROM horarios_pagos LIKE 'horas'",
+  );
+  const escala = /\((\d+),(\d+)\)/.exec(columnasHoras[0]?.Type || "");
+  if (!escala) {
+    throw new Error("No se encontró la columna horarios_pagos.horas.");
+  }
+  if (Number(escala[2]) < 4) {
+    await pool.query(
+      "ALTER TABLE horarios_pagos MODIFY COLUMN horas DECIMAL(10,4) NOT NULL DEFAULT 0.0000",
+    );
+    console.log("✓ Precisión de horas de nómina actualizada.");
+  }
+
+  const indicesNomina = [
+    [
+      "uq_horarios_pagos_solicitud",
+      "CREATE UNIQUE INDEX uq_horarios_pagos_solicitud ON horarios_pagos (solicitud_id)",
+    ],
+    [
+      "uq_horarios_pagos_periodo",
+      "CREATE UNIQUE INDEX uq_horarios_pagos_periodo ON horarios_pagos (empleado_id, tipo, periodo_clave)",
+    ],
+  ];
+  for (const [nombre, crearIndice] of indicesNomina) {
+    const [indices] = await pool.execute(
+      `SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'horarios_pagos'
+         AND INDEX_NAME = ?`,
+      [nombre],
+    );
+    if (indices.length === 0) await pool.query(crearIndice);
+  }
+  console.log("✓ Esquema de nómina verificado.");
+}
+
 async function migrateDireccionEntrega() {
   try {
     const [columns] = await pool.execute(
@@ -557,7 +594,7 @@ const PORT = process.env.PORT || 3000;
 // Configurar CORS para permitir imágenes externas
 app.use(cors({
   origin: '*',
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'x-user-id', 'x-user-name', 'x-user-role'],
   credentials: true
 }));
@@ -603,7 +640,7 @@ app.use("/api/print-bridge", printBridgeRoutes);
 // Middleware para agregar headers CORS a todas las respuestas
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-user-id, x-user-name, x-user-role");
   // Eliminamos COEP/COOP para permitir cargar imágenes externas
   // res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
@@ -926,6 +963,7 @@ app.listen(PORT, async () => {
 
   const migraciones = [
     ["verificación de tablas MYSQLTABLES", verificarTablasMysql],
+    ["esquema de nómina", migrateNominaPayroll],
     ["columnas de pago", migratePaymentColumns],
     ["dirección de entrega", migrateDireccionEntrega],
     ["clasificación de prendas", migrateCatalogoClasificacionPrendas],

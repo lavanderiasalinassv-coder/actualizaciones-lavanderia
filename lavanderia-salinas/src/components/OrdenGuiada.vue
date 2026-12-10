@@ -722,11 +722,11 @@
             </div>
 
             <div class="resumen-box">
-              <label v-if="esAdministrador" class="toggle-check orden-correo-toggle">
+              <label class="toggle-check orden-correo-toggle">
                 <input v-model="enviarCorreoAlCrear" type="checkbox" :disabled="!pedido.correo.trim()" />
-                Enviar confirmación por correo al crear
+                Notificar al cliente por correo al crear
               </label>
-              <p v-if="esAdministrador && !pedido.correo.trim()" class="hint-texto-vacio">
+              <p v-if="!pedido.correo.trim()" class="hint-texto-vacio">
                 Agrega un correo del cliente para habilitar esta opción.
               </p>
               <label class="toggle-check orden-mora-toggle">
@@ -2236,7 +2236,7 @@ const enviarCorreoAlCrear = ref(true)
 const mostrarConfirmacionImpresionCreacion = ref(false)
 
 const enviarConfirmacionCorreo = async (orden: any) => {
-  if (!orden?.correo || !enviarCorreoAlCrear.value || !esAdministrador.value) return
+  if (!orden?.correo?.trim() || !enviarCorreoAlCrear.value) return
 
   try {
     await enviarFacturaOrdenPorCorreo({
@@ -2247,7 +2247,7 @@ const enviarConfirmacionCorreo = async (orden: any) => {
       subtotal: orden.subtotal,
       descuento: orden.descuento,
       items: orden.items,
-      correo: orden.correo,
+      correo: orden.correo.trim(),
       fechaEntregaActiva: orden.fechaEntregaActiva,
       fechaEntregaTexto: orden.fechaEntregaActiva ? fechaEntregaTexto.value : '',
       cantidadPrendas: orden.cantidadPrendas,
@@ -2339,6 +2339,9 @@ const continuarOrdenSinStock = async () => {
   } else {
     await completarCanjePremioLealtad(resultado?.orden?.id, tokenPremioLealtad)
     mostrarConfirmacionImpresionCreacion.value = true
+    enviarConfirmacionCorreo(resultado?.orden).catch(error => {
+      console.error('No se pudo enviar la confirmación por correo:', error)
+    })
   }
   } finally {
     creandoOrden.value = false

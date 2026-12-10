@@ -1,7 +1,11 @@
 <template>
   <AppShell>
+    <TareasCompletadasAviso
+      :active="route.path === '/tabs/tareas'"
+      :pending-count="tareasPendientes.length"
+      :completed-count="tareasCompletadas.length"
+    />
     <div class="tareas-page force-light">
-
       <section class="stats-grid" :class="{ 'stats-personales': !esAdmin }">
         <article class="stat-card amarillo">
           <span class="stat-icon" aria-hidden="true">◷</span>
@@ -15,11 +19,7 @@
           <span class="stat-icon" aria-hidden="true">▤</span>
           <div class="stat-copy"><span>{{ esAdmin ? 'Total de tareas' : 'En tu lista' }}</span><strong>{{ tareasTotal }}</strong></div>
         </article>
-        <article v-if="esAdmin" class="stat-card morado">
-          <span class="stat-icon" aria-hidden="true">♙</span>
-          <div class="stat-copy"><span>Usuarios activos</span><strong>{{ usuariosActivos.length }}</strong></div>
-        </article>
-        <article v-else class="stat-card morado progreso-stat">
+        <article v-if="!esAdmin" class="stat-card morado progreso-stat">
           <span class="stat-icon" aria-hidden="true">↗</span>
           <div class="stat-copy">
             <span>Mi avance</span>
@@ -131,17 +131,37 @@
                   <p class="panel-kicker">{{ esAdmin ? 'SEGUIMIENTO DEL EQUIPO' : 'TU TRABAJO' }}</p>
                   <h3>{{ esAdmin ? 'Tareas del equipo' : 'Tareas asignadas' }}</h3>
                 </div>
-                <span class="task-count-pill">{{ tareasFiltradas.length }} en lista</span>
+                <span class="task-count-pill">{{ tareasCargando ? 'Cargando tareas…' : `${tareasMostradas.length} de ${tareasFiltradas.length}` }}</span>
               </div>
 
-              <div class="task-list">
+              <div v-if="tareasCargando" class="tareas-loading" role="status" aria-live="polite">
+                <ion-spinner name="crescent" />
+                <span>Cargando tareas…</span>
+              </div>
+              <div v-else-if="errorTareas && tareasVisibles.length === 0" class="tareas-loading tareas-error" role="alert">
+                <span>{{ errorTareas }}</span>
+                <button type="button" class="cargar-mas-tareas" @click="recargarTareas">Reintentar</button>
+              </div>
+              <div v-else class="task-list">
+                <article
+                  v-if="tareasTotal > 0 && tareasPendientes.length === 0"
+                  class="celebracion-tareas"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span class="celebracion-destello" aria-hidden="true">✦</span>
+                  <span class="celebracion-pulgar" aria-hidden="true">👍</span>
+                  <h3>Buen trabajo, lo lograste</h3>
+                  <p class="celebracion-mensaje">No quedan más tareas pendientes.</p>
+                </article>
+
                 <article v-if="tareasFiltradas.length === 0" class="empty-state">
                   <span class="empty-emoji">🌿</span>
                   <h3>No hay tareas</h3>
                 </article>
 
                 <article
-                  v-for="tarea in tareasFiltradas"
+                  v-for="tarea in tareasMostradas"
                   :key="tarea.id"
                   class="task-card"
                   :class="[
@@ -155,7 +175,7 @@
                     <div class="task-topline">
                       <div>
                         <div class="task-title-row">
-                          <h3>{{ tarea.titulo }}</h3>
+                          <h3>{{ tituloVisibleTarea(tarea.titulo, tarea.descripcion || '') }}</h3>
                           <span class="priority-badge" :class="tarea.prioridad">
                             {{ etiquetaPrioridad(tarea.prioridad) }}
                           </span>
@@ -164,30 +184,17 @@
                           </span>
                         </div>
                         <p class="task-desc">
-                          {{ tarea.descripcion || 'Sin descripción, pero con buenas vibras.' }}
+                          {{ limpiarDescripcionTarea(tarea.descripcion || '') || 'Sin descripción, pero con buenas vibras.' }}
                         </p>
                       </div>
                     </div>
 
                     <div class="task-meta">
-                      <span>👤 {{ tarea.asignadaANombre }}</span>
-                      <span>🧑‍💻 Creador: {{ tarea.creadaPorNombre }}</span>
+                      <span v-if="esAdmin">👤 {{ tarea.asignadaANombre }}</span>
+                      <span v-if="esAdmin">🧑‍💻 Creador: {{ tarea.creadaPorNombre }}</span>
                       <span>🕒 {{ formatearFecha(tarea.creadaEn) }}</span>
                     </div>
 
-                    <div v-if="esAdmin" class="assign-row">
-                      <label class="assign-select">
-                        <span>Reasignar</span>
-                        <select
-                          :value="tarea.asignadaAId"
-                          @change="onReasignar(tarea.id, $event)"
-                        >
-                          <option v-for="usuario in usuariosActivos" :key="usuario.id" :value="usuario.id">
-                            {{ usuario.nombre }}
-                          </option>
-                        </select>
-                      </label>
-                    </div>
                   </div>
 
                   <div class="task-actions">
@@ -199,11 +206,23 @@
                     >
                       {{ tarea.completada ? '↩️ Reabrir' : '✅ Completar' }}
                     </button>
+                    <button
+                      v-if="tieneOrdenVinculadaTarea(tarea.descripcion || '')"
+                      type="button"
+                      class="order-link-btn"
+                      @click="abrirModalOrdenTarea(tarea.descripcion || '')"
+                    >
+                      📋 Ir a la orden
+                    </button>
+                    <button v-if="esAdmin" class="edit-btn" @click="abrirEditorTarea(tarea)">Editar</button>
                     <button v-if="esAdmin" class="delete-btn" @click="confirmarEliminar(tarea.id)">
                       🗑️ Eliminar
                     </button>
                   </div>
                 </article>
+                <button v-if="tareasMostradas.length < tareasFiltradas.length" type="button" class="cargar-mas-tareas" @click="mostrarMasTareas">
+                  Cargar 30 más
+                </button>
               </div>
             </div>
           </div>
@@ -220,7 +239,7 @@
       <div class="ordenes-modal-contenido force-light">
         <header class="ordenes-modal-header">
           <div>
-            <p class="panel-kicker">📦 Órdenes activas</p>
+            <p class="panel-kicker">📋 Órdenes activas</p>
             <h2>Asignar orden como tarea</h2>
             <span>{{ totalOrdenesActivas }} órdenes disponibles</span>
           </div>
@@ -284,21 +303,64 @@
         </div>
       </div>
     </ion-modal>
+    <ion-modal
+      class="editar-tarea-modal"
+      :is-open="mostrarModalEditarTarea"
+      :backdrop-dismiss="!guardandoEdicionTarea"
+      @didDismiss="cerrarEditorTarea"
+    >
+      <form class="editar-tarea-contenido force-light" @submit.prevent="guardarEdicionTarea">
+        <header class="editar-tarea-header">
+          <div>
+            <p class="panel-kicker">ADMINISTRAR TAREAS</p>
+            <h2>Editar tarea</h2>
+          </div>
+          <button type="button" class="ordenes-modal-cerrar" :disabled="guardandoEdicionTarea" aria-label="Cerrar" @click="cerrarEditorTarea">×</button>
+        </header>
+        <label class="field">
+          <span>Título</span>
+          <input v-model="formularioEdicionTarea.titulo" maxlength="180" required />
+        </label>
+        <label class="field">
+          <span>Descripción</span>
+          <textarea v-model="formularioEdicionTarea.descripcion" rows="5" maxlength="4000" placeholder="Agrega detalles para completar la tarea" />
+        </label>
+        <label class="field">
+          <span>Asignar a</span>
+          <select v-model="formularioEdicionTarea.asignadaAId" required>
+            <option v-for="usuario in usuariosActivos" :key="usuario.id" :value="usuario.id">{{ usuario.nombre }} · {{ etiquetaRol(usuario.rol) }}</option>
+          </select>
+        </label>
+        <div class="editar-tarea-acciones">
+          <button type="button" class="ghost-pill" :disabled="guardandoEdicionTarea" @click="cerrarEditorTarea">Cancelar</button>
+          <button type="submit" class="primary-pill" :disabled="guardandoEdicionTarea || !formularioEdicionTarea.titulo.trim() || !formularioEdicionTarea.asignadaAId">
+            {{ guardandoEdicionTarea ? 'Guardando…' : 'Guardar cambios' }}
+          </button>
+        </div>
+      </form>
+    </ion-modal>
+    <OrdenesPageDetalle
+      v-if="ordenDetalleId"
+      :key="ordenDetalleId"
+      :solo-detalle-id="ordenDetalleId"
+      @cerrado="cerrarModalOrdenTarea"
+    />
   </AppShell>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { IonModal, toastController } from '@ionic/vue'
-import { useRouter } from 'vue-router'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { IonModal, IonSpinner, toastController } from '@ionic/vue'
+import { useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
-import { useTareas, type PrioridadTarea } from '@/composables/useTareas'
+import TareasCompletadasAviso from '@/components/TareasCompletadasAviso.vue'
+import { useTareas, type PrioridadTarea, type TareaAsignada } from '@/composables/useTareas'
 import { useOrdenes } from '@/composables/useOrdenes'
 import { useApariencia } from '@/composables/useApariencia'
 
-const router = useRouter()
+const route = useRoute()
 const { apariencia } = useApariencia()
-const irA = (ruta: string) => router.push(ruta).catch(() => {})
+const OrdenesPageDetalle = defineAsyncComponent(() => import('@/views/OrdenesPage.vue'))
 
 const {
   usuarioActual,
@@ -310,15 +372,17 @@ const {
   tareasTotal,
   usuariosActivos,
   cargando,
+  error: errorTareas,
+  cargarTareas,
   crearTarea,
   alternarCompletada,
-  reasignarTarea,
+  actualizarTarea,
   eliminarTarea,
   limpiarCompletadas,
   etiquetaPrioridad
 } = useTareas()
 
-const { ordenes, cargarOrdenes } = useOrdenes()
+const { ordenes, error: errorOrdenes, cargarOrdenes } = useOrdenes()
 
 const modoCrear = ref(true)
 const filtroUsuario = ref('todos')
@@ -328,6 +392,14 @@ const guardandoOrdenes = ref(false)
 const mostrarModalOrdenes = ref(false)
 const asignarOrdenesAId = ref('')
 const ordenesMarcadasIds = ref<string[]>([])
+const ordenDetalleId = ref<string | null>(null)
+const mostrarModalEditarTarea = ref(false)
+const guardandoEdicionTarea = ref(false)
+const tareaEnEdicion = ref<TareaAsignada | null>(null)
+const formularioEdicionTarea = ref({ titulo: '', descripcion: '', asignadaAId: '' })
+const tareasCargando = computed(() => cargando.value && tareasVisibles.value.length === 0)
+const LIMITE_TAREAS_INICIAL = 30
+const limiteTareas = ref(LIMITE_TAREAS_INICIAL)
 
 const mostrarToast = async (mensaje: string, color: 'success' | 'danger' = 'danger') => {
   const toast = await toastController.create({
@@ -384,6 +456,16 @@ const tareasFiltradas = computed(() => {
   return lista
 })
 
+const tareasMostradas = computed(() => tareasFiltradas.value.slice(0, limiteTareas.value))
+const mostrarMasTareas = () => {
+  limiteTareas.value += LIMITE_TAREAS_INICIAL
+}
+const recargarTareas = () => cargarTareas().catch(() => {})
+
+watch([filtroUsuario, filtroEstado], () => {
+  limiteTareas.value = LIMITE_TAREAS_INICIAL
+})
+
 const progresoTareas = computed(() =>
   tareasTotal.value
     ? Math.round((tareasCompletadas.value.length / tareasTotal.value) * 100)
@@ -408,6 +490,49 @@ const extraerNumeroOrdenDesdeTarea = (descripcion: string) => {
   const segmento = descripcion.slice(inicio)
   const match = segmento.match(/\[ORDEN:([^\]]+)\]/)
   return match?.[1]?.trim() || null
+}
+
+const extraerIdOrdenDesdeTarea = (descripcion: string) =>
+  descripcion.match(/\[ORDEN_ID:([^\]]+)\]/)?.[1]?.trim() || null
+
+const tieneOrdenVinculadaTarea = (descripcion: string) =>
+  Boolean(extraerIdOrdenDesdeTarea(descripcion) || extraerNumeroOrdenDesdeTarea(descripcion))
+
+const tituloVisibleTarea = (titulo: string, descripcion: string) =>
+  tieneOrdenVinculadaTarea(descripcion) ? titulo.replace(/^Tarea de\s+/i, '') : titulo
+
+const limpiarDescripcionTarea = (descripcion: string) =>
+  descripcion
+    .replace(/\s*\[ORDEN_ID:[^\]]+\]/g, '')
+    .replace(/\s*\[ORDEN:#?\d+\]/g, '')
+    .trim()
+
+const abrirModalOrdenTarea = async (descripcion: string) => {
+  let ordenId = extraerIdOrdenDesdeTarea(descripcion)
+  const numeroOrden = extraerNumeroOrdenDesdeTarea(descripcion)
+  if (!ordenId && numeroOrden) {
+    const secuenciaTexto = numeroOrden.replace(/\D/g, '')
+    if (secuenciaTexto) {
+      const secuencia = Number(secuenciaTexto)
+      let orden = ordenes.value.find((item) => item.secuencia === secuencia)
+      if (!orden) {
+        await cargarOrdenes()
+        orden = ordenes.value.find((item) => item.secuencia === secuencia)
+      }
+      ordenId = orden?.id ?? null
+    }
+  }
+
+  if (!ordenId) {
+    await mostrarToast(errorOrdenes.value || 'No se encontró la orden relacionada con esta tarea.')
+    return
+  }
+
+  ordenDetalleId.value = ordenId
+}
+
+const cerrarModalOrdenTarea = () => {
+  ordenDetalleId.value = null
 }
 
 const ordenesActivas = computed(() => {
@@ -488,7 +613,7 @@ const crearTareasDesdeOrdenes = async () => {
       }
 
       await crearTarea({
-        emoji: '📦',
+        emoji: '📋',
         titulo: `Orden ${orden.numero}`,
         descripcion: `Atender orden ${orden.numero}. [ORDEN:${orden.numero}]`,
         prioridad: 'media',
@@ -529,18 +654,46 @@ const guardarTarea = async () => {
   }
 }
 
-const reassignTask = async (id: string, usuarioId: string) => {
-  try {
-    await reasignarTarea(id, usuarioId)
-  } catch (error) {
-    await mostrarToast(error instanceof Error ? error.message : 'No se pudo reasignar la tarea.')
+const abrirEditorTarea = (tarea: TareaAsignada) => {
+  tareaEnEdicion.value = tarea
+  formularioEdicionTarea.value = {
+    titulo: tarea.titulo,
+    descripcion: limpiarDescripcionTarea(tarea.descripcion || ''),
+    asignadaAId: tarea.asignadaAId
   }
+  mostrarModalEditarTarea.value = true
 }
 
-const onReasignar = (id: string, event: Event) => {
-  const target = event.target as HTMLSelectElement | null
-  if (!target) return
-  reassignTask(id, target.value)
+const cerrarEditorTarea = () => {
+  if (guardandoEdicionTarea.value) return
+  mostrarModalEditarTarea.value = false
+  tareaEnEdicion.value = null
+}
+
+const guardarEdicionTarea = async () => {
+  const tarea = tareaEnEdicion.value
+  if (!tarea || !formularioEdicionTarea.value.titulo.trim() || !formularioEdicionTarea.value.asignadaAId) return
+
+  guardandoEdicionTarea.value = true
+  try {
+    const marcadoresOrden = tarea.descripcion.match(/\[ORDEN(?:_ID)?:[^\]]+\]/g) ?? []
+    const descripcionVisible = formularioEdicionTarea.value.descripcion
+      .replace(/\s*\[ORDEN(?:_ID)?:[^\]]+\]/g, '')
+      .trim()
+    const descripcion = [...new Set([descripcionVisible, ...marcadoresOrden].filter(Boolean))].join('\n\n')
+    await actualizarTarea(tarea.id, {
+      titulo: formularioEdicionTarea.value.titulo,
+      descripcion,
+      asignadaAId: formularioEdicionTarea.value.asignadaAId
+    })
+    await mostrarToast('Tarea actualizada correctamente.', 'success')
+    mostrarModalEditarTarea.value = false
+    tareaEnEdicion.value = null
+  } catch (error) {
+    await mostrarToast(error instanceof Error ? error.message : 'No se pudo actualizar la tarea.')
+  } finally {
+    guardandoEdicionTarea.value = false
+  }
 }
 
 const alternar = async (id: string) => {
@@ -682,6 +835,8 @@ watch(asignarOrdenesAId, () => {
 .primary-pill,
 .soft-btn,
 .status-btn,
+.order-link-btn,
+.edit-btn,
 .delete-btn {
   border: none;
   border-radius: 14px;
@@ -1342,6 +1497,7 @@ textarea {
   }
 
   .task-actions .status-btn,
+  .task-actions .order-link-btn,
   .task-actions .delete-btn {
     width: 100%;
   }
@@ -1713,6 +1869,7 @@ textarea {
   margin-top: 7px;
   color: #687d92;
   font-size: 0.84rem;
+  white-space: pre-line;
 }
 
 .task-meta {
@@ -1776,6 +1933,12 @@ textarea {
 
 .delete-btn {
   background: #fff0ef;
+}
+
+.order-link-btn {
+  border: 1px solid #d5e5f3;
+  background: #edf5fc;
+  color: #24577f;
 }
 
 .empty-state {
@@ -1884,6 +2047,7 @@ textarea {
   }
 
   .task-actions .status-btn,
+  .task-actions .order-link-btn,
   .task-actions .delete-btn {
     width: auto;
     flex: 1;
@@ -1893,4 +2057,220 @@ textarea {
     font-size: 0.64rem;
   }
 }
+
+.task-list-panel {
+  border: 1px solid rgba(18, 58, 102, 0.09);
+  border-radius: 20px;
+  box-shadow: 0 8px 22px rgba(10, 31, 56, 0.055);
+}
+
+.task-list-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(18, 58, 102, 0.08);
+}
+
+.task-card {
+  border-radius: 17px;
+  box-shadow: 0 5px 14px rgba(10, 31, 56, 0.045);
+}
+
+.task-title-row h3 {
+  line-height: 1.35;
+}
+
+.task-actions button {
+  min-height: 40px;
+  transition: transform 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.task-actions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 12px rgba(10, 31, 56, 0.12);
+}
+
+.task-actions button:focus-visible,
+.panel-actions button:focus-visible,
+.creator-actions button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--app-shell-header-color, #123a66) 34%, #ffffff);
+  outline-offset: 2px;
+}
+
+.celebracion-tareas {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  justify-items: center;
+  gap: 7px;
+  overflow: hidden;
+  padding: 26px 18px;
+  border: 1px solid rgba(22, 128, 82, 0.18);
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.17), transparent 46%),
+    linear-gradient(145deg, #f1fff6, #ffffff 68%);
+  box-shadow: 0 10px 24px rgba(22, 128, 82, 0.09);
+  text-align: center;
+  animation: celebrar-tareas-entrada 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.celebracion-destello {
+  position: absolute;
+  top: 17px;
+  right: calc(50% - 68px);
+  color: #eab308;
+  font-size: 1.8rem;
+  animation: celebrar-tareas-destello 1.8s ease-in-out infinite;
+}
+
+.celebracion-pulgar {
+  display: grid;
+  width: 104px;
+  height: 104px;
+  place-items: center;
+  border: 1px solid rgba(22, 128, 82, 0.12);
+  border-radius: 32px;
+  background: linear-gradient(145deg, #ffffff, #e6f8ed);
+  box-shadow: 0 10px 25px rgba(22, 128, 82, 0.15);
+  font-size: 4.7rem;
+  line-height: 1;
+  animation: celebrar-tareas-pulgar 1.4s ease-in-out infinite;
+}
+
+.celebracion-mensaje {
+  margin: 0;
+}
+
+.celebracion-tareas h3 {
+  margin: 0;
+  color: #123a66;
+  font-size: 1.45rem;
+  font-weight: 900;
+}
+
+.celebracion-mensaje {
+  color: #587168;
+  font-size: 0.9rem;
+}
+
+@keyframes celebrar-tareas-entrada {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes celebrar-tareas-pulgar {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-5deg) scale(1);
+  }
+  50% {
+    transform: translateY(-8px) rotate(5deg) scale(1.07);
+  }
+}
+
+@keyframes celebrar-tareas-destello {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.8) rotate(-12deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15) rotate(12deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .celebracion-tareas,
+  .celebracion-pulgar,
+  .celebracion-destello {
+    animation: none;
+  }
+}
+
+.tareas-loading {
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  color: #58718a;
+  font-weight: 700;
+}
+
+.tareas-loading ion-spinner {
+  width: 34px;
+  height: 34px;
+  color: var(--app-shell-header-color, #123a66);
+}
+
+.tareas-error {
+  color: #9f2d2d;
+}
+
+.cargar-mas-tareas {
+  justify-self: center;
+  padding: 10px 18px;
+  border: 1px solid rgba(18, 58, 102, 0.18);
+  border-radius: 999px;
+  background: #f1f7fc;
+  color: #123a66;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.edit-btn {
+  background: #edf5fc;
+  color: #24577f;
+  border: 1px solid #d5e5f3;
+}
+
+.editar-tarea-modal {
+  --width: min(560px, calc(100vw - 28px));
+  --height: fit-content;
+  --min-height: 0;
+  --border-radius: 22px;
+}
+
+.editar-tarea-modal::part(content) {
+  max-height: min(90vh, 760px);
+  overflow-y: auto;
+}
+
+.editar-tarea-contenido {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  color: #0a1f38;
+  background: #fff;
+}
+
+.editar-tarea-header,
+.editar-tarea-acciones {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.editar-tarea-header h2 {
+  margin: 5px 0 0;
+}
+
+.editar-tarea-acciones {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.editar-tarea-acciones button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 </style>

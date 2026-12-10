@@ -13,6 +13,7 @@ const {
   crearOrden,
   actualizarEstado,
   asignarTareasAOrden,
+  obtenerTareasOrden,
   obtenerTareasPendientesOrden,
   actualizarPago,
   registrarAnticipo,
@@ -120,6 +121,15 @@ const consultarTareasPendientes = async (req, res) => {
   try {
     const tareasPendientes = await obtenerTareasPendientesOrden(req.params.id);
     res.status(200).json(tareasPendientes);
+  } catch (error) {
+    manejarError(res, error);
+  }
+};
+
+const consultarTareas = async (req, res) => {
+  try {
+    const tareas = await obtenerTareasOrden(req.params.id);
+    res.status(200).json({ tareas });
   } catch (error) {
     manejarError(res, error);
   }
@@ -811,6 +821,7 @@ module.exports = {
   actualizarMoraAntesDeOperacion,
   obtenerOrden,
   consultarTareasPendientes,
+  consultarTareas,
   protegerOrdenCerradaCancelada,
   recalcularMora,
   crear,

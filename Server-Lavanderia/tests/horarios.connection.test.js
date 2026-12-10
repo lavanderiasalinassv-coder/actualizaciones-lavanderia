@@ -42,7 +42,7 @@ test("reintenta la carga de horarios si falla al conectar con la base de datos",
   const estado = await obtenerEstado();
 
   assert.equal(conexionesSolicitadas, 2);
-  assert.equal(consultasRealizadas, 6);
+  assert.equal(consultasRealizadas, 7);
   assert.equal(conexionesLiberadas, 1);
   assert.deepEqual(estado, {
     registros: [],
@@ -50,6 +50,7 @@ test("reintenta la carga de horarios si falla al conectar con la base de datos",
     pagos: [],
     notificaciones: [],
     pagoPorHora: {},
+    programacionPago: {},
     periodoPago: "semanal",
   });
 });

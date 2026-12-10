@@ -1,6 +1,31 @@
 <template>
   <ion-app :style="estilosAppConPanel">
     <ion-router-outlet />
+    <div v-if="rutaProtegida && mostrarAvisoTareas" class="aviso-tareas-overlay">
+      <aside
+        class="aviso-tareas-asignadas"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="aviso-tareas-titulo"
+        aria-describedby="aviso-tareas-descripcion"
+      >
+        <button class="aviso-tareas-cerrar" type="button" aria-label="Cerrar aviso" @click="cerrarAvisoTareas">×</button>
+        <span class="aviso-tareas-icono" aria-hidden="true">📋</span>
+        <div class="aviso-tareas-mensaje">
+          <strong id="aviso-tareas-titulo">Tienes tareas asignadas</strong>
+          <span id="aviso-tareas-descripcion">Revísalas para continuar con tu trabajo.</span>
+        </div>
+        <label class="aviso-tareas-no-volver">
+          <input
+            type="checkbox"
+            :checked="noMostrarAvisoTareas"
+            @change="guardarPreferenciaAvisoTareas(($event.target as HTMLInputElement).checked)"
+          />
+          <span>No volver a mostrar</span>
+        </label>
+        <button class="aviso-tareas-ir" type="button" @click="irATareasAsignadas">Ir a ver</button>
+      </aside>
+    </div>
     <SaliAssistant v-if="rutaProtegida" />
     <WhatsappPanel
       v-if="rutaProtegida"
@@ -99,6 +124,7 @@ import FacebookPannel from '@/components/FacebookPannel.vue'
 import NavegadorPannel from '@/components/NavegadorPannel.vue'
 import { usePanelRedes } from '@/composables/usePanelRedes'
 import { useApariencia } from '@/composables/useApariencia'
+import { useTareas } from '@/composables/useTareas'
 
 const route = useRoute()
 const router = useRouter()
@@ -106,6 +132,81 @@ const { estiloAppShell } = useApariencia()
 const RUTAS_SIN_CONTROL_INACTIVIDAD = new Set(['/', '/login', '/verificacion-2fa'])
 const rutaProtegida = computed(() => !RUTAS_SIN_CONTROL_INACTIVIDAD.has(route.path))
 const { cerrarSesion, validarSesion } = useSesion()
+const {
+  usuarioActual: usuarioTareas,
+  esAdmin: esAdminTareas,
+  tareas,
+  cargando: cargandoTareas,
+  error: errorTareas
+} = useTareas()
+const mostrarAvisoTareas = ref(false)
+const noMostrarAvisoTareas = ref(false)
+const tareasPendientesDelUsuario = computed(() => {
+  const usuarioId = usuarioTareas.value?.id
+  if (!usuarioId) return []
+  return tareas.value.filter((tarea) => tarea.asignadaAId === usuarioId && !tarea.completada)
+})
+const usuarioEsAdministrador = computed(() => {
+  const rol = usuarioTareas.value?.rol.trim().toLowerCase()
+  const nombre = usuarioTareas.value?.nombre.trim().toLowerCase()
+  return esAdminTareas.value || ['admin', 'administrador', 'developer', 'desarrollador'].includes(rol ?? '') ||
+    nombre === 'desarrollador'
+})
+let usuarioIdAvisoTareas = ''
+const clavePreferenciaAvisoTareas = (usuarioId: string) =>
+  `lavanderia-electron:no-mostrar-aviso-tareas:${usuarioId}`
+
+watch(
+  [usuarioTareas, tareasPendientesDelUsuario, cargandoTareas, errorTareas, rutaProtegida],
+  ([usuario, tareasPendientes, estaCargando, error, sesionProtegida]) => {
+    const usuarioId = String(usuario?.id ?? '')
+    if (!usuarioId) {
+      if (usuarioIdAvisoTareas) sessionStorage.removeItem(`aviso-tareas-asignadas:${usuarioIdAvisoTareas}`)
+      usuarioIdAvisoTareas = ''
+      mostrarAvisoTareas.value = false
+      noMostrarAvisoTareas.value = false
+      return
+    }
+
+    usuarioIdAvisoTareas = usuarioId
+    noMostrarAvisoTareas.value = localStorage.getItem(clavePreferenciaAvisoTareas(usuarioId)) === '1'
+    if (!sesionProtegida || estaCargando || error) return
+    if (noMostrarAvisoTareas.value) return
+
+    const claveAviso = `aviso-tareas-asignadas:${usuarioId}`
+    if (sessionStorage.getItem(claveAviso)) return
+
+    sessionStorage.setItem(claveAviso, '1')
+    if (!usuarioEsAdministrador.value && tareasPendientes.length > 0) {
+      mostrarAvisoTareas.value = true
+    }
+  },
+  { immediate: true }
+)
+
+const cerrarAvisoTareas = () => {
+  mostrarAvisoTareas.value = false
+}
+
+const guardarPreferenciaAvisoTareas = (noMostrar: boolean) => {
+  const usuarioId = String(usuarioTareas.value?.id ?? '')
+  if (!usuarioId) return
+
+  noMostrarAvisoTareas.value = noMostrar
+  const clave = clavePreferenciaAvisoTareas(usuarioId)
+  if (noMostrar) {
+    localStorage.setItem(clave, '1')
+    return
+  }
+  localStorage.removeItem(clave)
+}
+
+const irATareasAsignadas = () => {
+  mostrarAvisoTareas.value = false
+  void router.push({ path: '/tabs/principal', query: { verTareasPendientes: '1' } }).catch((error) => {
+    console.error('No se pudo enfocar las tareas asignadas en Principal:', error)
+  })
+}
 const {
   mostrarPanelWhatsapp,
   mostrarPanelFacebook,
@@ -345,6 +446,152 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.aviso-tareas-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(8, 26, 48, 0.32);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  animation: entrada-fondo-aviso-tareas 0.2s ease-out;
+}
+
+.aviso-tareas-asignadas {
+  position: relative;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  width: min(390px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 16px 42px 16px 16px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 16px;
+  background: #ffffff;
+  color: #173b5f;
+  box-shadow: 0 16px 42px rgba(8, 26, 48, 0.24), 0 0 22px rgba(56, 189, 248, 0.2);
+  animation: entrada-aviso-tareas 0.24s ease-out;
+}
+
+.aviso-tareas-icono {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: #e0f2fe;
+  font-size: 20px;
+}
+
+.aviso-tareas-mensaje {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.aviso-tareas-mensaje strong {
+  color: #123a66;
+  font-size: 0.94rem;
+}
+
+.aviso-tareas-mensaje span {
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.aviso-tareas-ir {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 10px;
+  background: #123a66;
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aviso-tareas-no-volver {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.aviso-tareas-no-volver input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #123a66;
+}
+
+.aviso-tareas-cerrar {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #64748b;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes entrada-aviso-tareas {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes entrada-fondo-aviso-tareas {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 560px) {
+  .aviso-tareas-asignadas {
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 9px;
+    padding: 13px 36px 13px 12px;
+  }
+
+  .aviso-tareas-icono {
+    width: 34px;
+    height: 34px;
+  }
+
+  .aviso-tareas-mensaje {
+    font-size: 0.78rem;
+  }
+
+  .aviso-tareas-mensaje strong {
+    font-size: 0.86rem;
+  }
+
+  .aviso-tareas-ir {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 0.76rem;
+  }
+}
+
 .modal-inactividad {
   --width: min(420px, calc(100vw - 24px));
   --height: auto;

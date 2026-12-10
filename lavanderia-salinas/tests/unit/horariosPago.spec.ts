@@ -118,6 +118,45 @@ describe('cálculo de horas de jornada', () => {
     expect(horas).toBe(1.25)
   })
 
+  it('descuenta horas pagadas parcialmente del saldo de nómina', async () => {
+    const { useHorarios } = await cargarComposable()
+    const horarios = useHorarios()
+    await horarios.refrescarPersonal()
+    horarios.actualizarPagoPorHora('empleado-1', 12)
+    horarios.registros.value = [{
+      id: 'registro-parcial',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaEntrada: '2026-12-01T22:00:00.000Z',
+      horaSalida: '2026-12-02T00:00:00.000Z',
+      pagado: false,
+      horasPagadas: 0.5,
+      segmentos: [{ inicio: '2026-12-01T22:00:00.000Z', fin: '2026-12-02T00:00:00.000Z' }]
+    }]
+
+    expect(horarios.horasPendientesDe('empleado-1')).toBeCloseTo(1.5)
+    expect(horarios.montoPendienteDe('empleado-1')).toBeCloseTo(18)
+  })
+
+  it('conserva como pagadas las jornadas antiguas sin horasPagadas', async () => {
+    const { useHorarios } = await cargarComposable()
+    const horarios = useHorarios()
+    await horarios.refrescarPersonal()
+    horarios.actualizarPagoPorHora('empleado-1', 12)
+    horarios.registros.value = [{
+      id: 'registro-antiguo-pagado',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaEntrada: '2026-12-01T22:00:00.000Z',
+      horaSalida: '2026-12-02T00:00:00.000Z',
+      pagado: true,
+      segmentos: [{ inicio: '2026-12-01T22:00:00.000Z', fin: '2026-12-02T00:00:00.000Z' }]
+    }]
+
+    expect(horarios.horasPendientesDe('empleado-1')).toBe(0)
+    expect(horarios.montoPendienteDe('empleado-1')).toBe(0)
+  })
+
   it('descuenta el almuerzo programado del tiempo pagado mientras sigue conectado', async () => {
     const { useHorarios } = await cargarComposable()
     const horarios = useHorarios()
@@ -306,6 +345,68 @@ describe('cálculo de horas de jornada', () => {
     horarios.registros.value[0].pagado = false
     horarios.registros.value[0].horaEntrada = '2026-12-01T22:00:00.000Z'
     expect(horarios.registrarConexionCompletaDeTurno(turno)).toBeNull()
+  })
+
+  it('registra la nómina en el servidor antes de refrescar las jornadas pagadas', async () => {
+    const { useHorarios } = await cargarComposable()
+    const horarios = useHorarios()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const estadoInicial = {
+      registros: [],
+      turnos: [],
+      pagos: [],
+      notificaciones: [],
+      pagoPorHora: {},
+      programacionPago: {},
+      periodoPago: 'semanal',
+    }
+    const mockRespuesta = (body: unknown, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+    })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await horarios.refrescarPersonal()
+    horarios.actualizarPagoPorHora('empleado-1', 12)
+    horarios.registros.value = [{
+      id: 'registro-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-01',
+      horaEntrada: '2026-12-01T22:00:00.000Z',
+      horaSalida: '2026-12-02T00:00:00.000Z',
+      pagado: false,
+      segmentos: [{ inicio: '2026-12-01T22:00:00.000Z', fin: '2026-12-02T00:00:00.000Z' }],
+    }]
+    const pago = {
+      id: 'pago-1',
+      empleadoId: 'empleado-1',
+      fecha: '2026-12-02T00:00:00.000Z',
+      monto: 24,
+      horas: 2,
+      registrosIds: ['registro-1'],
+      fechasPagadas: ['2026-12-01'],
+      tipo: 'nomina',
+    }
+    const estadoPagado = {
+      ...estadoInicial,
+      registros: [{ ...horarios.registros.value[0], pagado: true, horasPagadas: 2 }],
+      pagos: [pago],
+      pagoPorHora: { 'empleado-1': 12 },
+    }
+    fetchMock
+      .mockResolvedValueOnce(mockRespuesta({ pago, movimiento: null, repetido: false, saldoPendiente: 0 }, 201))
+      .mockResolvedValueOnce(mockRespuesta(estadoPagado))
+
+    const resultado = await horarios.marcarComoPagado('empleado-1')
+
+    expect(resultado?.fechasPagadas).toEqual(['2026-12-01'])
+    expect(horarios.registros.value[0].pagado).toBe(true)
+    expect(fetchMock.mock.calls[0][0]).toContain('/horarios/pagos/registrar')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      empleadoId: 'empleado-1',
+      tipo: 'nomina',
+    })
   })
 
   it('limita el ajuste manual al tiempo realmente conectado', async () => {

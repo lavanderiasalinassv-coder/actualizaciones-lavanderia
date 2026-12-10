@@ -616,6 +616,7 @@ const fuentesDisponibles: Array<{
 const clasesColorVistaPrevia: Record<RutaPrincipalAcceso, string> = {
   '/tabs/home': 'venta',
   '/tabs/ordenes': 'ordenes',
+  '/tabs/tareas': 'tareas',
   '/tabs/reportes': 'reportes',
   '/tabs/calendario': 'calendario',
   '/tabs/clientes': 'clientes',
@@ -2317,6 +2318,11 @@ const inicial = (nombre: string) => nombre.trim().charAt(0).toUpperCase()
 .preview-shortcut-ordenes {
   --shortcut-accent: #2868ee;
   --shortcut-tint: #e0eaff;
+}
+
+.preview-shortcut-tareas {
+  --shortcut-accent: #0284c7;
+  --shortcut-tint: #e0f2fe;
 }
 
 .preview-shortcut-reportes,

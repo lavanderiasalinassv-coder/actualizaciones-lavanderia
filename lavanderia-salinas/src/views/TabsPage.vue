@@ -11,6 +11,13 @@
           <ion-label>Home</ion-label>
         </ion-tab-button>
 
+        <ion-tab-button tab="tareas" href="/tabs/tareas" class="tab-btn tab-tareas">
+          <span class="tab-icon-wrap">
+            <ion-icon aria-hidden="true" :icon="checkboxOutline" />
+          </span>
+          <ion-label>Tareas</ion-label>
+        </ion-tab-button>
+
         <ion-tab-button
           v-if="!esOperador && !esRecepcionista"
           tab="depositos"
@@ -65,7 +72,7 @@
 import { computed } from 'vue'
 import { IonTabBar, IonTabButton, IonTabs, IonLabel, IonIcon, IonPage, IonRouterOutlet } from '@ionic/vue'
 import { useRouter } from 'vue-router'
-import { cashOutline, homeOutline, lockClosedOutline, logOutOutline, receiptOutline, walletOutline } from 'ionicons/icons'
+import { cashOutline, checkboxOutline, homeOutline, lockClosedOutline, logOutOutline, receiptOutline, walletOutline } from 'ionicons/icons'
 import { useModalesCaja } from '@/composables/useModalesCaja'
 import { useSesion } from '@/composables/useSesion'
 import { useTurno } from '@/composables/useTurno'

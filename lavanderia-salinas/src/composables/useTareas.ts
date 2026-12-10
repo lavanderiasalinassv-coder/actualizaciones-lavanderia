@@ -30,6 +30,12 @@ export interface CrearTareaInput {
   asignadaAId?: string
 }
 
+export interface ActualizarTareaInput {
+  titulo: string
+  descripcion?: string
+  asignadaAId: string
+}
+
 interface UsuarioActual {
   id: string
   nombre: string
@@ -38,7 +44,7 @@ interface UsuarioActual {
 }
 
 const apiUrl = () => `${getApiBaseUrl()}/tareas`
-const EMOJI_POR_DEFECTO = '🧼'
+const EMOJI_POR_DEFECTO = '📋'
 const usuariosEquipo = ref<UsuarioEquipo[]>([])
 let equipoCargado = false
 
@@ -283,6 +289,31 @@ export function useTareas() {
     await cargarTareas()
   }
 
+  const actualizarTarea = async (id: string, cambios: ActualizarTareaInput) => {
+    if (!esAdmin.value) {
+      throw new Error('Solo el administrador puede editar tareas.')
+    }
+
+    const titulo = normalizarTexto(cambios.titulo)
+    const asignadaA = obtenerUsuarioEquipo(cambios.asignadaAId)
+    if (!titulo) throw new Error('La tarea necesita un título.')
+    if (!asignadaA) throw new Error('El usuario seleccionado no existe o está inactivo.')
+
+    const respuesta = await fetch(`${apiUrl()}/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        titulo,
+        descripcion: normalizarTexto(cambios.descripcion),
+        asignadaAId: asignadaA.id,
+        ...payloadUsuario(usuarioActual.value)
+      })
+    })
+
+    await manejarRespuesta(respuesta)
+    await cargarTareas()
+  }
+
   const eliminarTarea = async (id: string) => {
     if (!esAdmin.value) {
       throw new Error('Solo el administrador puede eliminar tareas.')
@@ -329,6 +360,7 @@ export function useTareas() {
     completarTarea,
     alternarCompletada,
     reasignarTarea,
+    actualizarTarea,
     eliminarTarea,
     limpiarCompletadas,
     obtenerTareasDeUsuario,

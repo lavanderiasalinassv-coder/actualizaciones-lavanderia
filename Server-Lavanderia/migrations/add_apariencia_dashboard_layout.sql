@@ -7,5 +7,5 @@ ALTER TABLE apariencia_config
     AFTER principal_access_order;
 
 UPDATE apariencia_config
-SET principal_access_order = '["/tabs/home","/tabs/ordenes","/tabs/reportes","/tabs/calendario","/tabs/clientes","/tabs/productos","/tabs/inventario","/tabs/promociones","/tabs/facturas","/tabs/equipo","/tabs/horarios","/tabs/configuracion"]'
+SET principal_access_order = '["/tabs/home","/tabs/ordenes","/tabs/tareas","/tabs/reportes","/tabs/calendario","/tabs/clientes","/tabs/productos","/tabs/inventario","/tabs/promociones","/tabs/facturas","/tabs/equipo","/tabs/horarios","/tabs/configuracion"]'
 WHERE principal_access_order IS NULL;

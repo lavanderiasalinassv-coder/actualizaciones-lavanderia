@@ -4,7 +4,7 @@ const { AppError } = require("../utils/errors");
 const { formatearNumero, registrarMovimientoConn } = require("./orden.query");
 
 const PRIORIDADES_VALIDAS = ["baja", "media", "alta"];
-const EMOJI_POR_DEFECTO = "🧼";
+const EMOJI_POR_DEFECTO = "📋";
 
 /* ───────────────── Helpers ───────────────── */
 
@@ -20,7 +20,9 @@ const registrarMovimientoTareaOrden = async (
   nota,
   usuarioActual,
 ) => {
-  const coincidencia = /\[ORDEN:#?(\d+)\]/.exec(tarea.descripcion || "");
+  const coincidencia =
+    /\[ORDEN:#?(\d+)\]/.exec(tarea.descripcion || "") ||
+    /en la orden #?(\d+)\s*$/i.exec(tarea.titulo || "");
   if (!coincidencia) return;
 
   const secuencia = Number(coincidencia[1]);
@@ -33,10 +35,14 @@ const registrarMovimientoTareaOrden = async (
   if (!orden) return;
 
   const nombreUsuario = normalizarTexto(usuarioActual?.nombre) || "Usuario";
-  const accion = completada ? "completada" : "reactivada";
+  const nombreTarea =
+    normalizarTexto(tarea.titulo)
+      .replace(/^Tarea de\s+/i, "")
+      .replace(/\s+en la orden #?\d+\s*$/i, "") || "tarea";
+  const accion = completada ? "completó la tarea de" : "reactivó la tarea de";
   const textoNota = completada && nota ? ` 📝 Nota: ${nota}` : "";
   const textoMovimiento =
-    `Tarea «${tarea.titulo}» ${accion} por ${nombreUsuario} ` +
+    `${nombreUsuario} ${accion} ${nombreTarea} ` +
     `en la orden ${formatearNumero(orden.secuencia)}.${textoNota}`;
 
   await registrarMovimientoConn(
@@ -44,6 +50,7 @@ const registrarMovimientoTareaOrden = async (
     orden.id,
     textoMovimiento,
     usuarioActual || "Sistema",
+    true,
   );
 };
 
@@ -278,6 +285,41 @@ const reasignarTarea = async (id, asignadaAId, usuarioActual) => {
   return obtenerTareaPorId(id);
 };
 
+const actualizarTarea = async (id, cambios, usuarioActual) => {
+  if (!puedeGestionarTodasLasTareas(usuarioActual)) {
+    throw new AppError("Solo el administrador puede editar tareas.", 403);
+  }
+
+  const tarea = await obtenerTareaPorId(id);
+  if (!tarea) {
+    throw new AppError("No se encontrÃ³ la tarea.", 404);
+  }
+
+  const titulo = normalizarTexto(cambios?.titulo);
+  const descripcion = normalizarTexto(cambios?.descripcion);
+  const asignadaAId = normalizarTexto(cambios?.asignadaAId);
+  if (!titulo) {
+    throw new AppError("La tarea necesita un tÃ­tulo.", 400);
+  }
+
+  const asignadaA = await obtenerUsuarioEquipo(asignadaAId);
+  if (!asignadaA) {
+    throw new AppError(
+      "El usuario seleccionado no existe o estÃ¡ inactivo.",
+      400,
+    );
+  }
+
+  await pool.query(
+    `UPDATE tareas
+     SET titulo = ?, descripcion = ?, asignada_a_id = ?, asignada_a_nombre = ?
+     WHERE id = ?`,
+    [titulo, descripcion, asignadaA.id, asignadaA.nombre, id],
+  );
+
+  return obtenerTareaPorId(id);
+};
+
 const eliminarTarea = async (id, usuarioActual) => {
   if (!puedeGestionarTodasLasTareas(usuarioActual)) {
     throw new AppError("Solo el administrador puede eliminar tareas.", 403);
@@ -310,6 +352,7 @@ module.exports = {
   crearTarea,
   completarTarea,
   reasignarTarea,
+  actualizarTarea,
   eliminarTarea,
   limpiarCompletadas,
 };

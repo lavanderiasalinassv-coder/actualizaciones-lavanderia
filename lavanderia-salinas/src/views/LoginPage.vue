@@ -19,7 +19,6 @@
             </div>
             <div class="login-brand-art desktop-only" aria-hidden="true">
               <span class="login-brand-orbit"></span>
-              <span class="login-brand-bubble">🫧</span>
               <span class="login-brand-basket">🧺</span>
               <span class="login-brand-sparkle">✦</span>
             </div>
@@ -1198,31 +1197,18 @@ ion-content {
 }
 
 /* Orbes decorativos del fondo */
-.keypad-container::before,
-.keypad-container::after {
+.keypad-container::before {
   content: '';
   position: absolute;
   z-index: 0;
   border-radius: 999px;
   pointer-events: none;
-}
-
-.keypad-container::before {
   width: 240px;
   height: 240px;
   background: rgba(255, 255, 255, 0.18);
   top: -35px;
   right: -25px;
   filter: blur(6px);
-}
-
-.keypad-container::after {
-  width: 220px;
-  height: 220px;
-  background: rgba(255, 255, 255, 0.12);
-  bottom: -75px;
-  left: -55px;
-  filter: blur(7px);
 }
 
 /* ── Layout de dos columnas ── */
@@ -2285,7 +2271,6 @@ ion-content {
     0 0 0 128px rgba(255, 255, 255, 0.015);
 }
 
-.login-brand-bubble,
 .login-brand-basket,
 .login-brand-sparkle {
   position: absolute;
@@ -2295,16 +2280,6 @@ ion-content {
   border: 1px solid rgba(255, 255, 255, 0.76);
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 20px 46px rgba(3, 14, 28, 0.28);
-}
-
-.login-brand-bubble {
-  top: 34%;
-  right: 17%;
-  width: 116px;
-  height: 116px;
-  border-radius: 32px;
-  font-size: 55px;
-  transform: rotate(-8deg);
 }
 
 .login-brand-basket {

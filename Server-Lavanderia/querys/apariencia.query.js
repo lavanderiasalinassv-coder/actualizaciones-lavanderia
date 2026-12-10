@@ -3,6 +3,7 @@ const { pool } = require("../database/MySQLConexion");
 const RUTAS_ACCESO_PRINCIPAL_PREDETERMINADAS = [
   "/tabs/home",
   "/tabs/ordenes",
+  "/tabs/tareas",
   "/tabs/reportes",
   "/tabs/calendario",
   "/tabs/clientes",
@@ -124,6 +125,7 @@ const guardarApariencia = async (cambios) => {
 };
 
 module.exports = {
+  RUTAS_ACCESO_PRINCIPAL_PREDETERMINADAS,
   obtenerApariencia,
   guardarApariencia,
 };

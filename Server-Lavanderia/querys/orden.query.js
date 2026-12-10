@@ -1983,6 +1983,33 @@ const guardarTareasOrdenConn = async (conn, id, orden, tareas, usuario) => {
   }
 
   const numeroOrden = formatearNumero(orden.secuencia);
+  const [itemsOrden] = await conn.query(
+    "SELECT nombre, cantidad, unidad FROM orden_items WHERE orden_id = ? ORDER BY id ASC",
+    [id],
+  );
+  const nombreCliente =
+    String(orden.nombre_cliente || "").trim() || "Sin nombre registrado";
+  const telefono = [orden.codigo_pais, orden.telefono]
+    .map((valor) => String(valor || "").trim())
+    .filter(Boolean)
+    .join(" ");
+  const correo = String(orden.correo || "").trim();
+  const contacto = [telefono, correo].filter(Boolean).join(" · ") || "No registrado";
+  const serviciosSolicitados = itemsOrden.length
+    ? itemsOrden
+        .map((item) => {
+          const cantidad = toNumber(item.cantidad);
+          const unidad = String(item.unidad || "").trim();
+          return `${item.nombre} × ${cantidad}${unidad ? ` ${unidad}` : ""}`;
+        })
+        .join(", ")
+    : "Sin servicios registrados";
+  const descripcionTarea = [
+    `Cliente: ${nombreCliente}`,
+    `Contacto: ${contacto}`,
+    `Servicios solicitados: ${serviciosSolicitados}`,
+    `[ORDEN:${numeroOrden}]`,
+  ].join("\n");
   const [[creador]] = await conn.query(
     "SELECT id FROM usuarios_equipo WHERE id = ? LIMIT 1",
     [usuarioActual.id || ""],
@@ -2024,9 +2051,9 @@ const guardarTareasOrdenConn = async (conn, id, orden, tareas, usuario) => {
        VALUES (?, ?, ?, ?, 'media', ?, ?, ?, ?)`,
       [
         randomUUID(),
-        `Tarea de ${titulo} en la orden ${numeroOrden}`,
-        `Asignada para la orden ${numeroOrden}. [ORDEN:${numeroOrden}]`,
-        "📦",
+        `${titulo} en la orden ${numeroOrden}`,
+        descripcionTarea,
+        "📋",
         asignadaA.id,
         asignadaA.nombre,
         creador?.id || null,
@@ -2051,9 +2078,9 @@ const asignarTareasAOrden = async (id, tareas, usuario) => {
       [id],
     );
     if (!orden) throw new AppError("Orden no encontrada.", 404);
-    if (orden.estado !== "pendiente") {
+    if (!["pendiente", "en_proceso"].includes(orden.estado)) {
       throw new AppError(
-        "Solo se pueden asignar tareas a una orden pendiente.",
+        "Solo se pueden asignar tareas a una orden pendiente o en proceso.",
         409,
       );
     }
@@ -2070,6 +2097,31 @@ const asignarTareasAOrden = async (id, tareas, usuario) => {
   } finally {
     conn.release();
   }
+};
+
+const obtenerTareasOrden = async (id) => {
+  const [[orden]] = await pool.query(
+    "SELECT id, secuencia FROM ordenes WHERE id = ? LIMIT 1",
+    [id],
+  );
+  if (!orden) throw new AppError("Orden no encontrada.", 404);
+
+  const [tareas] = await pool.query(
+    `SELECT id, titulo, descripcion, emoji, asignada_a_id, asignada_a_nombre, completada
+     FROM tareas
+     WHERE descripcion LIKE ?
+     ORDER BY creada_en ASC, id ASC`,
+    [`%[ORDEN:${formatearNumero(orden.secuencia)}]%`],
+  );
+  return tareas.map((tarea) => ({
+    id: String(tarea.id),
+    titulo: tarea.titulo,
+    descripcion: tarea.descripcion || "",
+    emoji: tarea.emoji || "📋",
+    asignadaAId: String(tarea.asignada_a_id || ""),
+    asignadaA: tarea.asignada_a_nombre || "Sin asignar",
+    completada: !!tarea.completada,
+  }));
 };
 
 const obtenerTareasPendientesOrden = async (id) => {
@@ -3804,6 +3856,7 @@ module.exports = {
   crearOrden,
   actualizarEstado,
   asignarTareasAOrden,
+  obtenerTareasOrden,
   obtenerTareasPendientesOrden,
   actualizarPago,
   registrarAnticipo,

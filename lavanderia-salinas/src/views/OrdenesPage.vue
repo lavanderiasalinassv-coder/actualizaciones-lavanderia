@@ -768,6 +768,56 @@
                 <p v-else class="hint-texto-vacio">Sin cargos extra registrados.</p>
               </section>
 
+              <section class="detalle-bloque orden-tareas-bloque">
+                <div class="seccion-titulo">
+                  <strong>✅ Tareas</strong>
+                  <button
+                    v-if="puedeGestionarTareasOrden"
+                    type="button"
+                    class="link extra"
+                    :disabled="peticionOrdenEnCurso || cargandoTareasOrden || !ordenPermiteTareas"
+                    @click="abrirAsignacionTareasDesdeDetalle"
+                  >+ Asignar tarea</button>
+                </div>
+                <p v-if="ordenSeleccionada.estado === 'listo'" class="orden-tareas-cerradas">
+                  Estado en listo: no hay más trabajo por hacer en la orden.
+                </p>
+                <div v-if="cargandoTareasOrden" class="orden-tareas-cargando" role="status">
+                  <ion-spinner name="crescent" /> Cargando tareas...
+                </div>
+                <p v-else-if="errorTareasOrden" class="asignacion-tareas-error" role="alert">{{ errorTareasOrden }}</p>
+                <div v-else-if="tareasOrdenDetalle.length" class="servicios-lista orden-tareas-lista">
+                  <article v-for="tarea in tareasOrdenDetalle" :key="tarea.id" class="servicio-linea orden-tarea-linea">
+                    <template v-if="tareaEnEdicionId === tarea.id">
+                      <div class="orden-tarea-edicion">
+                        <input v-model="tituloTareaEdicion" class="modal-input-texto" maxlength="120" aria-label="Título de la tarea" />
+                        <select v-model="asignadoTareaEdicion" class="modal-input-select" aria-label="Asignar tarea a">
+                          <option v-for="usuario in usuariosTareasDisponibles" :key="usuario.id" :value="usuario.id">{{ usuario.nombre }}</option>
+                        </select>
+                        <div class="orden-tarea-edicion-acciones">
+                          <button type="button" class="orden-tarea-edicion-cancelar" :disabled="guardandoEdicionTarea" @click="cancelarEdicionTarea">Cancelar</button>
+                          <button type="button" class="orden-tarea-edicion-guardar" :disabled="guardandoEdicionTarea" @click="guardarEdicionTarea(tarea)">{{ guardandoEdicionTarea ? 'Guardando...' : 'Guardar' }}</button>
+                        </div>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div>
+                        <strong><span class="orden-tarea-emoji">{{ tarea.emoji || '📋' }}</span> {{ tituloVisibleTareaOrden(tarea.titulo) }}</strong>
+                        <span>{{ tarea.asignadaA }} · {{ tarea.completada ? 'Completada' : 'Pendiente' }}</span>
+                      </div>
+                      <div v-if="esAdministrador && ordenPermiteTareas" class="linea-derecha orden-tarea-acciones">
+                        <button type="button" class="link extra" :disabled="guardandoEdicionTarea || eliminandoTareaOrdenId === tarea.id" @click="iniciarEdicionTarea(tarea)">Editar</button>
+                        <button type="button" class="btn-quitar-mini" :disabled="guardandoEdicionTarea || eliminandoTareaOrdenId === tarea.id" aria-label="Eliminar tarea" @click="eliminarTareaDeOrden(tarea)">
+                          <ion-spinner v-if="eliminandoTareaOrdenId === tarea.id" name="crescent" />
+                          <ion-icon v-else :icon="trashOutline" />
+                        </button>
+                      </div>
+                    </template>
+                  </article>
+                </div>
+                <p v-else class="hint-texto-vacio">No hay tareas asignadas a esta orden.</p>
+              </section>
+
               <section v-if="esAdministrador && ordenSeleccionada.estado !== 'cerrada' && ordenSeleccionada.estado !== 'cancelada'" class="detalle-bloque">
                 <div class="seccion-titulo">
                   <strong>🏷️ Descuentos</strong>
@@ -1774,19 +1824,19 @@
         <div class="modal-confirmacion-header asignacion-tareas-header">
           <div class="modal-confirmacion-icon">✓</div>
           <div>
-            <p class="modal-confirmacion-titulo">Asignar tareas a la orden</p>
+            <p class="modal-confirmacion-titulo">{{ modoTareasEnDetalle ? 'Agregar tareas a la orden' : 'Asignar tareas a la orden' }}</p>
             <p class="modal-confirmacion-subtitulo">
               Orden {{ ordenRecepcionPendiente?.numero ?? '' }}.
             </p>
             <p v-if="tareasAsignadasGuardadasEnModal" class="asignacion-tareas-guardadas" role="status">
-              {{ tareasAsignadasGuardadasEnModal }} {{ tareasAsignadasGuardadasEnModal === 1 ? 'tarea asignada' : 'tareas asignadas' }}. La orden seguirá pendiente hasta continuar.
+              {{ tareasAsignadasGuardadasEnModal }} {{ tareasAsignadasGuardadasEnModal === 1 ? 'tarea asignada' : 'tareas asignadas' }}{{ modoTareasEnDetalle ? ' a la orden.' : '. La orden seguirá pendiente hasta continuar.' }}
             </p>
           </div>
           <button
             type="button"
             class="asignacion-tareas-cerrar"
             aria-label="Cancelar asignación"
-            :disabled="guardandoTareasAsignacion"
+            :disabled="guardandoTareasAsignacion || accionTareasEnCurso !== ''"
             @click="cancelarAsignacionTareas"
           >
             <ion-icon :icon="closeOutline" aria-hidden="true" />
@@ -1848,7 +1898,7 @@
             <button
               type="button"
               class="asignacion-tarea-agregar"
-              :disabled="guardandoTareasAsignacion"
+              :disabled="guardandoTareasAsignacion || accionTareasEnCurso !== ''"
               @click="agregarBorradorTareaOrden"
             >
               <span aria-hidden="true">+</span>
@@ -1865,30 +1915,34 @@
 
         <div class="modal-confirmacion-botones asignacion-tareas-acciones">
           <button
+            v-if="!modoTareasEnDetalle"
             class="btn-outline"
             type="button"
-            :disabled="guardandoTareasAsignacion || tareasAsignadasGuardadasEnModal > 0"
+            :disabled="guardandoTareasAsignacion || accionTareasEnCurso !== '' || tareasAsignadasGuardadasEnModal > 0"
             @click="continuarSinAsignarTareas"
           >
-            No asignar y continuar
+            <ion-spinner v-if="accionTareasEnCurso === 'no-asignar'" name="crescent" />
+            {{ accionTareasEnCurso === 'no-asignar' ? 'Continuando...' : 'No asignar y continuar' }}
           </button>
           <button
             v-if="puedeAsignarTareasOrden"
             class="btn-outline"
             type="button"
-            :disabled="guardandoTareasAsignacion || cargandoUsuariosTareas || usuariosTareasDisponibles.length === 0 || Boolean(errorUsuariosTareas)"
+            :disabled="guardandoTareasAsignacion || accionTareasEnCurso !== '' || cargandoUsuariosTareas || usuariosTareasDisponibles.length === 0 || Boolean(errorUsuariosTareas)"
             @click="guardarAsignacionTareas"
           >
-            Asignar tarea
+            <ion-spinner v-if="accionTareasEnCurso === 'crear' || guardandoTareasAsignacion" name="crescent" />
+            {{ guardandoTareasAsignacion || accionTareasEnCurso === 'crear' ? 'Guardando...' : (modoTareasEnDetalle ? 'Asignar tarea' : 'Solo crear tarea') }}
           </button>
           <button
-            v-if="puedeAsignarTareasOrden"
+            v-if="puedeAsignarTareasOrden && !modoTareasEnDetalle"
             class="btn-principal"
             type="button"
-            :disabled="guardandoTareasAsignacion || cargandoUsuariosTareas || usuariosTareasDisponibles.length === 0 || Boolean(errorUsuariosTareas)"
+            :disabled="guardandoTareasAsignacion || accionTareasEnCurso !== '' || cargandoUsuariosTareas || usuariosTareasDisponibles.length === 0 || Boolean(errorUsuariosTareas)"
             @click="continuarConTareasAsignadas"
           >
-            Asignar y continuar
+            <ion-spinner v-if="accionTareasEnCurso === 'continuar' || guardandoTareasAsignacion" name="crescent" />
+            {{ accionTareasEnCurso === 'continuar' ? 'Continuando...' : 'Asignar y continuar' }}
           </button>
         </div>
       </div>
@@ -2045,7 +2099,8 @@ import {
   type Orden,
   type OrdenEstado,
   type OrdenItem,
-  type EstadoPago
+  type EstadoPago,
+  type TareaOrden
 } from '@/composables/useOrdenes'
 import { combinarFechaHoraCentroamerica, fechaHoyCentroamerica, fechaISOaCentroamerica, formatearFechaCentroamerica, formatearFechaCentroamericaMesCorto } from '@/composables/useFechas'
 import { useCatalogo } from '@/composables/Usecatalogo'
@@ -2142,11 +2197,12 @@ const { servicios, cargarCatalogo } = useCatalogo()
 const { clientesConEstado } = useClientes()
 const { turno } = useTurno()
 const { esAdministrador, esOperador, usuarioActual } = useSesion()
-const { cargarTareas } = useTareas()
+const { cargarTareas, actualizarTarea, eliminarTarea } = useTareas()
 const puedeAsignarTareasOrden = computed(() => {
   const rolActual = usuarioActual.value?.rol.trim().toLowerCase()
   return esAdministrador.value || rolActual === 'cajero'
 })
+const puedeGestionarTareasOrden = puedeAsignarTareasOrden
 const puedeVerMontos = computed(() => true)
 const { historialCierres, cargarHistorial } = useHistorialCierres()
 const mostrarRestaurarCerrada = computed(() =>
@@ -2163,6 +2219,7 @@ const {
   refrescarOrden,
   actualizarOrden,
   asignarTareasAOrden,
+  obtenerTareasOrden,
   consultarTareasPendientesOrden,
   cambiarEstado,
   marcarPago,
@@ -2556,6 +2613,7 @@ const estadoObjetivoCambio = ref<OrdenEstado | ''>('')
 const mostrarModalRecepcion = ref(false)
 const mostrarModalAsignarTareas = ref(false)
 const ordenRecepcionPendienteId = ref('')
+const modoTareasEnDetalle = ref(false)
 const cantidadRecibidaModal = ref<number | ''>(0)
 const notaRecepcionModal = ref('')
 const opcionesTareasOrden = [
@@ -2578,6 +2636,15 @@ const errorAsignacionTareas = ref('')
 const borradoresTareasOrden = ref<BorradorTareaOrden[]>([])
 const tareasAsignadasGuardadasEnModal = ref(0)
 const guardandoTareasAsignacion = ref(false)
+const accionTareasEnCurso = ref<'' | 'no-asignar' | 'crear' | 'continuar'>('')
+const tareasOrdenDetalle = ref<TareaOrden[]>([])
+const cargandoTareasOrden = ref(false)
+const errorTareasOrden = ref('')
+const tareaEnEdicionId = ref('')
+const tituloTareaEdicion = ref('')
+const asignadoTareaEdicion = ref('')
+const guardandoEdicionTarea = ref(false)
+const eliminandoTareaOrdenId = ref('')
 const noAsignarTareasOrden = ref(false)
 const mostrarModalCargoExtra = ref(false)
 const descripcionCargoExtra = ref('')
@@ -3677,6 +3744,95 @@ const pedidosPorEstado = computed<Record<EstadoVisible, Orden[]>>(() => ({
 const ordenSeleccionada = computed(() =>
   ordenSeleccionadaId.value ? obtenerOrdenPorId(ordenSeleccionadaId.value) : null
 )
+const ordenPermiteTareas = computed(() =>
+  ordenSeleccionada.value?.estado === 'pendiente' || ordenSeleccionada.value?.estado === 'en_proceso'
+)
+
+const cargarTareasDelDetalle = async (ordenId: string) => {
+  cargandoTareasOrden.value = true
+  errorTareasOrden.value = ''
+  try {
+    tareasOrdenDetalle.value = await obtenerTareasOrden(ordenId)
+  } catch (error) {
+    errorTareasOrden.value = error instanceof Error ? error.message : 'No se pudieron cargar las tareas de la orden.'
+  } finally {
+    cargandoTareasOrden.value = false
+  }
+}
+
+watch(() => ordenSeleccionada.value?.id, (id) => {
+  tareasOrdenDetalle.value = []
+  tareaEnEdicionId.value = ''
+  if (id) void cargarTareasDelDetalle(id)
+})
+
+const tituloVisibleTareaOrden = (titulo: string) => {
+  const numero = ordenSeleccionada.value?.numero
+  const sufijo = numero ? ` en la orden ${numero}` : ''
+  return sufijo && titulo.endsWith(sufijo) ? titulo.slice(0, -sufijo.length) : titulo
+}
+
+const abrirAsignacionTareasDesdeDetalle = () => {
+  const orden = ordenSeleccionada.value
+  if (!orden || !ordenPermiteTareas.value || !puedeGestionarTareasOrden.value) return
+  modoTareasEnDetalle.value = true
+  ordenRecepcionPendienteId.value = orden.id
+  borradoresTareasOrden.value = [crearBorradorTareaOrden()]
+  tareasAsignadasGuardadasEnModal.value = 0
+  errorAsignacionTareas.value = ''
+  accionTareasEnCurso.value = ''
+  mostrarModalAsignarTareas.value = true
+  void cargarUsuariosParaAsignarTareas()
+}
+
+const iniciarEdicionTarea = async (tarea: TareaOrden) => {
+  if (!ordenPermiteTareas.value || !esAdministrador.value) return
+  tareaEnEdicionId.value = tarea.id
+  tituloTareaEdicion.value = tituloVisibleTareaOrden(tarea.titulo)
+  asignadoTareaEdicion.value = tarea.asignadaAId
+  if (usuariosTareasDisponibles.value.length === 0) await cargarUsuariosParaAsignarTareas()
+}
+
+const cancelarEdicionTarea = () => {
+  tareaEnEdicionId.value = ''
+  tituloTareaEdicion.value = ''
+  asignadoTareaEdicion.value = ''
+}
+
+const guardarEdicionTarea = async (tarea: TareaOrden) => {
+  const orden = ordenSeleccionada.value
+  const titulo = tituloTareaEdicion.value.trim()
+  if (!orden || !ordenPermiteTareas.value || !titulo || !asignadoTareaEdicion.value || guardandoEdicionTarea.value) return
+  guardandoEdicionTarea.value = true
+  try {
+    await actualizarTarea(tarea.id, {
+      titulo: `${titulo} en la orden ${orden.numero}`,
+      descripcion: tarea.descripcion,
+      asignadaAId: asignadoTareaEdicion.value
+    })
+    await cargarTareasDelDetalle(orden.id)
+    cancelarEdicionTarea()
+  } catch (error) {
+    errorTareasOrden.value = error instanceof Error ? error.message : 'No se pudo actualizar la tarea.'
+  } finally {
+    guardandoEdicionTarea.value = false
+  }
+}
+
+const eliminarTareaDeOrden = async (tarea: TareaOrden) => {
+  const orden = ordenSeleccionada.value
+  if (!orden || !ordenPermiteTareas.value || !esAdministrador.value || eliminandoTareaOrdenId.value) return
+  if (!window.confirm(`¿Eliminar la tarea «${tituloVisibleTareaOrden(tarea.titulo)}» de la orden ${orden.numero}?`)) return
+  eliminandoTareaOrdenId.value = tarea.id
+  try {
+    await eliminarTarea(tarea.id)
+    await cargarTareasDelDetalle(orden.id)
+  } catch (error) {
+    errorTareasOrden.value = error instanceof Error ? error.message : 'No se pudo eliminar la tarea.'
+  } finally {
+    eliminandoTareaOrdenId.value = ''
+  }
+}
 
 const impresionEnCurso = ref<'ticket' | 'prendas' | null>(null)
 const imprimirOrdenConBloqueo = async (tipo: 'ticket' | 'prendas', orden: Orden | null, disenoPersonalizado?: typeof disenoTicketEntregado) => {
@@ -4832,12 +4988,16 @@ const continuarAConfirmarRecepcion = () => {
   mostrarModalRecepcion.value = true
 }
 
-const continuarSinAsignarTareas = () => {
-  if (tareasAsignadasGuardadasEnModal.value > 0 || guardandoTareasAsignacion.value) return
+const continuarSinAsignarTareas = async () => {
+  if (accionTareasEnCurso.value || tareasAsignadasGuardadasEnModal.value > 0 || guardandoTareasAsignacion.value) return
+  accionTareasEnCurso.value = 'no-asignar'
+  await nextTick()
   noAsignarTareasOrden.value = true
   borradoresTareasOrden.value = []
   errorAsignacionTareas.value = ''
   continuarAConfirmarRecepcion()
+  await nextTick()
+  accionTareasEnCurso.value = ''
 }
 
 const validarBorradoresTareasOrden = (): TareaOrdenParaGuardar[] | null => {
@@ -4888,6 +5048,7 @@ const persistirTareasAsignadas = async (
       })
       await toast.present()
     })
+    if (modoTareasEnDetalle.value) void cargarTareasDelDetalle(ordenId)
     return true
   } catch (error) {
     errorAsignacionTareas.value = error instanceof Error
@@ -4900,31 +5061,56 @@ const persistirTareasAsignadas = async (
 }
 
 const guardarAsignacionTareas = async () => {
+  if (accionTareasEnCurso.value || guardandoTareasAsignacion.value) return
   const tareas = validarBorradoresTareasOrden()
   if (!tareas) return
   if (tareas.length === 0) {
     errorAsignacionTareas.value = 'Completa una tarea antes de asignarla.'
     return
   }
-  await persistirTareasAsignadas(tareas, true)
+  accionTareasEnCurso.value = 'crear'
+  try {
+    const guardadas = await persistirTareasAsignadas(tareas, true)
+    if (guardadas && modoTareasEnDetalle.value) {
+      // Permite seguir asignando desde el mismo modal.
+      borradoresTareasOrden.value = [crearBorradorTareaOrden()]
+    }
+  } finally {
+    accionTareasEnCurso.value = ''
+  }
 }
 
 const continuarConTareasAsignadas = async () => {
-  if (guardandoTareasAsignacion.value) return
-  const tareas = validarBorradoresTareasOrden()
-  if (!tareas) return
-  if (tareas.length > 0 && !(await persistirTareasAsignadas(tareas, false))) return
-  if (tareasAsignadasGuardadasEnModal.value === 0) {
-    errorAsignacionTareas.value = 'Asigna al menos una tarea o elige «No asignar y continuar».'
-    return
-  }
+  if (accionTareasEnCurso.value || guardandoTareasAsignacion.value) return
+  accionTareasEnCurso.value = 'continuar'
+  await nextTick()
+  try {
+    const tareas = validarBorradoresTareasOrden()
+    if (!tareas) return
+    if (tareas.length > 0 && !(await persistirTareasAsignadas(tareas, false))) return
+    if (tareasAsignadasGuardadasEnModal.value === 0) {
+      errorAsignacionTareas.value = 'Asigna al menos una tarea o elige «No asignar y continuar».'
+      return
+    }
 
-  noAsignarTareasOrden.value = false
-  errorAsignacionTareas.value = ''
-  continuarAConfirmarRecepcion()
+    noAsignarTareasOrden.value = false
+    errorAsignacionTareas.value = ''
+    continuarAConfirmarRecepcion()
+  } finally {
+    accionTareasEnCurso.value = ''
+  }
 }
 
 const cancelarAsignacionTareas = () => {
+  if (accionTareasEnCurso.value || guardandoTareasAsignacion.value) return
+  if (modoTareasEnDetalle.value) {
+    mostrarModalAsignarTareas.value = false
+    modoTareasEnDetalle.value = false
+    ordenRecepcionPendienteId.value = ''
+    borradoresTareasOrden.value = []
+    errorAsignacionTareas.value = ''
+    return
+  }
   solicitudUsuariosTareasActual += 1
   cerrarModalRecepcion()
 }
@@ -5124,6 +5310,8 @@ const consultarTarjetaParaEntrega = (orden: Orden) => {
 const cerrarModalRecepcion = () => {
   mostrarModalAsignarTareas.value = false
   mostrarModalRecepcion.value = false
+  modoTareasEnDetalle.value = false
+  accionTareasEnCurso.value = ''
   ordenRecepcionPendienteId.value = ''
   cantidadRecibidaModal.value = 0
   notaRecepcionModal.value = ''
@@ -8778,6 +8966,93 @@ ion-modal.modal-retrasos::part(content) {
 .asignacion-tareas-acciones button {
   min-width: 0;
   padding-inline: 8px;
+}
+
+.orden-tareas-bloque {
+  scroll-margin: 1rem;
+}
+
+.orden-tareas-cerradas {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #526274;
+  font-size: 0.88rem;
+}
+
+.orden-tareas-cargando {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #64748b;
+}
+
+.orden-tarea-linea {
+  align-items: center;
+  gap: 12px;
+}
+
+.orden-tarea-linea > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.orden-tarea-linea > div:first-child span {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.orden-tarea-acciones {
+  gap: 10px;
+}
+
+.orden-tarea-edicion {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+}
+
+.orden-tarea-edicion-acciones {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.orden-tarea-edicion-acciones button {
+  min-width: 112px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.orden-tarea-edicion-cancelar {
+  background: #ffffff;
+  color: #475569;
+}
+
+.orden-tarea-edicion-guardar {
+  border-color: #123a66 !important;
+  background: #123a66;
+  color: #ffffff;
+}
+
+.orden-tarea-edicion-acciones button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.asignacion-tareas-acciones button ion-spinner {
+  width: 18px;
+  height: 18px;
+  margin-right: 7px;
+  vertical-align: middle;
 }
 
 .modal-asignar-tareas .modal-confirmacion-contenido {

@@ -122,32 +122,6 @@
         </div>
       </div>
 
-      <div v-if="esAdministrador" class="config-card panel-reportes">
-        <div class="card-header-row">
-          <span class="card-title">
-            <ion-icon :icon="alertCircleOutline" />
-            Reportes del día
-          </span>
-          <button class="btn-reportes" @click="mostrarModalReportes = true">
-            Ver detalle
-          </button>
-        </div>
-        <div class="reportes-resumen">
-          <article class="reporte-resumen-card">
-            <strong>{{ reportesEntradaHoy.length }}</strong>
-            <span>Entradas registradas</span>
-          </article>
-          <article class="reporte-resumen-card warning">
-            <strong>{{ tardanzasHoy.length }}</strong>
-            <span>Llegadas tardías</span>
-          </article>
-          <article class="reporte-resumen-card calm">
-            <strong>{{ notificacionesAdmin.length }}</strong>
-            <span>Alertas recientes</span>
-          </article>
-        </div>
-      </div>
-
       <!-- ══════════════════════ VISTA ADMINISTRADOR ══════════════════════ -->
       <template v-if="esAdministrador">
         <div class="home-grid-row">
@@ -183,16 +157,10 @@
                   </div>
                 </div>
                 <div class="empleado-pago">
-                  <span>$</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    :value="pagosPorHoraEditando[emp.id] ?? emp.pagoPorHora"
-                    @input="actualizarPagoPorHoraEnEdicion(emp.id, ($event.target as HTMLInputElement).value)"
-                    @blur="guardarPagoPorHora(emp.id)"
-                  />
-                  <span class="empleado-pago-sufijo">/h</span>
+                  <span>{{ formatearMonto(emp.pagoPorHora) }}/h</span>
+                  <button type="button" class="btn-editar-pago-hora" @click="abrirEditorNomina(emp.id)">
+                    Editar
+                  </button>
                 </div>
                 <div class="empleado-estado-admin">
                   <span class="badge-jornada" :class="estadoJornadaAdmin(emp.id).clase">
@@ -296,12 +264,30 @@
                     Editar tiempo
                   </button>
                   <button
+                    v-if="programacionPago[emp.id] && esFechaPago(emp.id)"
                     class="btn-pagar"
-                    :disabled="montoPendienteDe(emp.id) === 0"
-                    @click="marcarComoPagado(emp.id)"
+                    :disabled="montoPendienteDe(emp.id) === 0 || procesandoPagoEmpleadoId !== ''"
+                    @click="procesarPagoProgramado(emp.id)"
                   >
-                    Marcar pagado
+                    {{ procesandoPagoEmpleadoId === emp.id ? 'Registrando...' : 'Marcar pagado' }}
                   </button>
+                  <button
+                    v-else-if="programacionPago[emp.id]"
+                    class="btn-pagar btn-adelanto"
+                    :disabled="montoPendienteDe(emp.id) === 0 || procesandoPagoEmpleadoId !== ''"
+                    @click="abrirModalAdelanto(emp.id)"
+                  >
+                    Adelanto
+                  </button>
+                  <button
+                    v-else
+                    class="btn-pagar btn-configurar-nomina"
+                    type="button"
+                    @click="abrirEditorNomina(emp.id)"
+                  >
+                    Configurar pago
+                  </button>
+                  <p v-if="errorPagoNomina[emp.id]" class="horario-individual-error" role="alert">{{ errorPagoNomina[emp.id] }}</p>
                 </li>
               </ul>
             </div>
@@ -834,246 +820,6 @@
       </div>
     </ion-modal>
 
-    <ion-modal :is-open="mostrarModalReportes" class="modal-reportes" @didDismiss="mostrarModalReportes = false">
-      <div class="modal-contenido reportes-modal-contenido">
-        <div class="modal-header">
-          <div class="modal-header-left">
-          </div>
-          <button class="modal-cerrar" @click="mostrarModalReportes = false">
-            <ion-icon :icon="closeOutline" />
-          </button>
-        </div>
-
-        <div class="reportes-modal-resumen">
-          <article class="reporte-resumen-card">
-            <strong>{{ reportesEntradaHoy.length }}</strong>
-            <span>Entradas registradas</span>
-          </article>
-          <article class="reporte-resumen-card warning">
-            <strong>{{ tardanzasHoy.length }}</strong>
-            <span>Tardanzas notificadas</span>
-          </article>
-          <article class="reporte-resumen-card calm">
-            <strong>{{ notificacionesAdmin.length }}</strong>
-            <span>Alertas totales</span>
-          </article>
-        </div>
-
-        <div class="reportes-modal-grid">
-          <section class="reporte-panel">
-            <div class="reporte-panel-header">
-              <div>
-                <p class="subtitulo-lista">Tiempo de Conexión</p>
-                <label class="eventos-filtro-nombre">
-                  <ion-icon :icon="searchOutline" aria-hidden="true" />
-                  <input
-                    v-model="busquedaConexion"
-                    type="search"
-                    placeholder="Filtrar por nombre"
-                    aria-label="Filtrar conexiones por nombre del empleado"
-                  />
-                  <button
-                    v-if="busquedaConexion || estadoConexionActivo"
-                    type="button"
-                    aria-label="Limpiar filtro de conexión"
-                    @click="limpiarFiltrosConexion"
-                  >×</button>
-                </label>
-                <div class="eventos-filtros-tipo" role="group" aria-label="Filtrar conexiones por puntualidad">
-                  <button
-                    v-for="filtro in filtrosEstadoConexion"
-                    :key="filtro.etiqueta"
-                    type="button"
-                    :class="[`filtro-evento-${filtro.clase}`, { activo: estadoConexionActivo === filtro.estado }]"
-                    :aria-pressed="estadoConexionActivo === filtro.estado"
-                    @click="estadoConexionActivo = estadoConexionActivo === filtro.estado ? null : filtro.estado"
-                  >
-                    {{ filtro.etiqueta }}
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div v-if="reportesEntradaHoy.length === 0" class="estado-vacio-mini">
-              No hay registros de entrada hoy.
-            </div>
-            <div v-else-if="reportesEntradaFiltrados.length === 0" class="estado-vacio-mini">
-              No hay conexiones para esos filtros.
-            </div>
-            <div v-else class="reporte-tabla-contenedor">
-              <table class="reporte-tabla">
-                <thead>
-                  <tr>
-                    <th scope="col">Empleado</th>
-                    <th scope="col">Reporte</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="item in reportesEntradaFiltrados" :key="item.registro.id">
-                    <th scope="row">
-                      <span class="reporte-empleado">
-                        <span class="empleado-avatar chico">{{ inicial(item.empleado?.nombre ?? '') }}</span>
-                        <span>{{ item.empleado?.nombre }}</span>
-                      </span>
-                    </th>
-                    <td>
-                      <div class="reporte-tabla-detalle">
-                        <span class="reporte-tabla-metricas">
-                          {{ formatearHoras(item.totalHoras) }} trabajado
-                          <span aria-hidden="true">·</span>
-                          {{ formatearMonto(item.totalMonto) }} estimado
-                        </span>
-                        <span class="reporte-tabla-horas">
-                          {{ formatearHora(item.registro.horaEntrada) }} – {{ formatearHora(item.registro.horaSalida) }}
-                        </span>
-                        <span
-                          class="badge-minutos"
-                          :class="{ warning: !!item.puntualidad?.tarde, calm: !item.puntualidad?.tarde }"
-                        >
-                          {{ item.puntualidad?.tarde ? `Tarde ${formatearMinutosComoHoras(item.puntualidad.minutos)}` : 'A tiempo' }}
-                        </span>
-                        <span v-if="item.segmentos.length" class="reporte-tabla-tramos">
-                          <span v-for="segmento in item.segmentos" :key="segmento.index">
-                            {{ formatearHora(segmento.inicio) }}–{{ formatearHora(segmento.fin) }}<template v-if="segmento.activo"> · Activo</template>
-                          </span>
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="reporte-panel">
-            <div class="reporte-panel-header">
-              <div>
-                <p class="subtitulo-lista">Eventos de jornada</p>
-                <strong>Pausas, reanudaciones, tardanzas y faltas</strong>
-                <div class="eventos-filtro-controles">
-                  <div class="reporte-fecha-control">
-                    <button
-                      class="reporte-fecha-boton"
-                      type="button"
-                      aria-label="Seleccionar fecha de eventos de jornada"
-                      @click="abrirSelectorFechaReporte"
-                    >
-                      <ion-icon :icon="calendarClearOutline" aria-hidden="true" />
-                      <span>{{ fechaReporteEtiqueta }}</span>
-                    </button>
-                    <input
-                      ref="fechaReporteInput"
-                      v-model="fechaReporteSeleccionada"
-                      class="reporte-fecha-input"
-                      type="date"
-                      :max="fechaDeHoy"
-                      aria-label="Filtrar eventos de jornada por fecha"
-                    />
-                  </div>
-                  <label class="eventos-filtro-nombre">
-                    <ion-icon :icon="searchOutline" aria-hidden="true" />
-                    <input
-                      v-model="busquedaEventos"
-                      type="search"
-                      placeholder="Filtrar por nombre"
-                      aria-label="Filtrar eventos por nombre del empleado"
-                    />
-                    <button
-                      v-if="busquedaEventos || tipoEventoActivo"
-                      type="button"
-                      aria-label="Limpiar filtro"
-                      @click="limpiarFiltrosEventos"
-                    >×</button>
-                  </label>
-                </div>
-                <div class="eventos-filtros-tipo" role="group" aria-label="Filtrar eventos por categoría">
-                  <button
-                    v-for="filtro in filtrosTipoEvento"
-                    :key="filtro.tipo"
-                    type="button"
-                    :class="[`filtro-evento-${filtro.clase}`, { activo: tipoEventoActivo === filtro.tipo }]"
-                    :aria-pressed="tipoEventoActivo === filtro.tipo"
-                    @click="tipoEventoActivo = tipoEventoActivo === filtro.tipo ? null : filtro.tipo"
-                  >
-                    {{ filtro.etiqueta }}
-                  </button>
-                </div>
-                <button class="reporte-evento-agregar" type="button" @click="abrirAgregarEvento">
-                  <ion-icon :icon="addOutline" aria-hidden="true" />
-                  Agregar evento
-                </button>
-              </div>
-            </div>
-            <div v-if="eventosJornadaSeleccionada.length === 0" class="estado-vacio-mini">
-              No hay eventos de jornada para mostrar.
-            </div>
-            <div v-else-if="eventosJornadaFiltrados.length === 0" class="estado-vacio-mini">
-              No hay eventos para ese nombre.
-            </div>
-            <div v-else class="reporte-tabla-contenedor">
-              <table class="reporte-tabla">
-                <thead>
-                  <tr>
-                    <th scope="col">Empleado</th>
-                    <th scope="col">Reporte</th>
-                    <th scope="col">Acción</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="n in eventosJornadaFiltrados"
-                    :key="n.id"
-                    :class="claseFilaEvento(n.tipo)"
-                  >
-                    <th scope="row">
-                      <span class="reporte-empleado">{{ n.empleadoNombre }}</span>
-                    </th>
-                    <td>
-                      <div class="reporte-tabla-detalle">
-                        <span class="reporte-evento-tipo" :class="claseTipoEvento(n.tipo)">
-                          {{
-                            n.tipo === 'falto'
-                              ? 'Faltó'
-                              : n.tipo === 'almuerzo'
-                                ? `Almuerzo ${formatearMinutosComoHoras(n.minutos ?? 0)}`
-                                : n.tipo === 'salida_temprana'
-                                  ? `Salida temprana ${formatearMinutosComoHoras(n.minutos ?? 0)}`
-                              : n.tipo === 'entrada_tarde'
-                              ? n.minutos
-                                ? `Tarde ${formatearMinutosComoHoras(n.minutos)}`
-                                : 'Tarde'
-                              : n.tipo === 'reanudacion'
-                                ? 'Reanudación'
-                                : n.tipo === 'pausa'
-                                    ? minutosPausaEvento(n) !== null
-                                      ? `Pausa ${formatearMinutosComoHoras(minutosPausaEvento(n) ?? 0)}`
-                                      : 'Pausa'
-                                  : 'Salida'
-                          }}
-                        </span>
-                        <span class="reporte-tabla-mensaje">{{ textoEventoJornada(n) }}</span>
-                        <span class="reporte-tabla-horas">{{ formatearFecha(n.fecha) }} · {{ formatearHora(n.hora) }}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <button
-                        v-if="eventoEditable(n)"
-                        class="reporte-evento-editar"
-                        type="button"
-                        @click="abrirEditorEvento(n)"
-                      >
-                        <ion-icon :icon="createOutline" aria-hidden="true" />
-                        <span>Editar</span>
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-      </div>
-    </ion-modal>
-
     <ion-modal
       :is-open="mostrarEditorEvento"
       class="modal-horario-individual modal-editor-evento"
@@ -1240,7 +986,7 @@
             <div class="modal-header-icon"><ion-icon :icon="cashOutline" /></div>
             <div>
               <p class="modal-titulo">Ciclos pagados</p>
-              <p class="modal-subtitulo">Historial de conexión y pagos realizados</p>
+              <p class="modal-subtitulo">Fecha, nombre y monto de cada pago</p>
             </div>
           </div>
           <button
@@ -1267,35 +1013,135 @@
                 aria-label="Filtrar ciclos pagados por mes"
               />
             </label>
-            <article>
-              <span>Total de nómina · {{ nombreMesCicloPago }}</span>
-              <strong>{{ formatearMonto(totalNominaMesSeleccionado) }}</strong>
-            </article>
           </div>
           <div v-if="pagosMesSeleccionado.length === 0" class="estado-vacio-mini">
             No hay ciclos pagados en este mes.
           </div>
           <div v-else class="reporte-tabla-contenedor ciclos-pagados-tabla-contenedor">
-          <table class="reporte-tabla ciclos-pagados-tabla">
-            <thead>
-              <tr>
-                <th scope="col">Fecha de pago</th>
-                <th scope="col">Personal</th>
-                <th scope="col">Conexión</th>
-                <th scope="col">Pago realizado</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="pago in pagosMesSeleccionado" :key="pago.id">
-                <td>{{ formatearFechaHoraPago(pago.fecha) }}</td>
-                <th scope="row">{{ pago.empleadoNombre }}</th>
-                <td>{{ formatearDuracion(pago.horas) }}</td>
-                <td class="ciclo-pago-monto">{{ formatearMonto(pago.monto) }}</td>
-              </tr>
-            </tbody>
-          </table>
+            <table class="reporte-tabla ciclos-pagados-tabla">
+              <thead>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Nombre</th>
+                  <th scope="col">Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="pago in pagosMesSeleccionado" :key="pago.id">
+                  <td class="ciclo-pago-fecha"><time :datetime="pago.fecha">{{ formatearFechaPago(pago.fecha) }}</time></td>
+                  <th class="ciclo-pago-nombre" scope="row">{{ pago.empleadoNombre }}</th>
+                  <td class="ciclo-pago-monto">{{ formatearMonto(pago.monto) }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </template>
+      </div>
+    </ion-modal>
+
+    <ion-modal
+      :is-open="mostrarModalEditarNomina"
+      class="modal-horario-individual"
+      :backdrop-dismiss="!guardandoConfiguracionNomina"
+      @didDismiss="cerrarEditorNomina"
+    >
+      <div class="modal-contenido horario-individual-contenido">
+        <div class="modal-header horario-modal-header">
+          <div class="modal-header-left">
+            <div class="modal-header-icon"><ion-icon :icon="cashOutline" /></div>
+            <div>
+              <p class="modal-titulo">Configurar pago</p>
+              <p class="modal-subtitulo">{{ empleadoNominaEditandoNombre }}</p>
+            </div>
+          </div>
+          <button class="modal-cerrar" type="button" aria-label="Cerrar configuración de pago" :disabled="guardandoConfiguracionNomina" @click="cerrarEditorNomina">
+            <ion-icon :icon="closeOutline" />
+          </button>
+        </div>
+
+        <label class="modal-label">
+          Pago por hora
+          <input v-model="nominaBorrador.pagoPorHora" type="number" min="0" step="0.01" :disabled="guardandoConfiguracionNomina" class="input-select" />
+        </label>
+        <label class="modal-label">
+          Frecuencia de pago
+          <select v-model="nominaBorrador.frecuencia" :disabled="guardandoConfiguracionNomina" class="input-select">
+            <option value="" disabled>Selecciona una frecuencia</option>
+            <option value="semanal">Semanal</option>
+            <option value="quincenal">Quincenal (día 15 y fin de mes)</option>
+            <option value="mensual">Mensual</option>
+          </select>
+        </label>
+        <label v-if="nominaBorrador.frecuencia === 'semanal'" class="modal-label">
+          Día de pago
+          <select v-model="nominaBorrador.diaSemana" :disabled="guardandoConfiguracionNomina" class="input-select">
+            <option value="" disabled>Selecciona un día</option>
+            <option value="1">Lunes</option>
+            <option value="2">Martes</option>
+            <option value="3">Miércoles</option>
+            <option value="4">Jueves</option>
+            <option value="5">Viernes</option>
+            <option value="6">Sábado</option>
+            <option value="0">Domingo</option>
+          </select>
+        </label>
+        <label v-if="nominaBorrador.frecuencia === 'mensual'" class="modal-label">
+          Día del mes
+          <input v-model="nominaBorrador.diaMes" type="number" min="1" max="31" step="1" :disabled="guardandoConfiguracionNomina" class="input-select" />
+          <small class="horario-individual-ayuda">Si el día no existe en ese mes, el pago se habilitará el último día.</small>
+        </label>
+        <p v-if="nominaBorrador.frecuencia === 'quincenal'" class="horario-individual-ayuda">
+          El pago se habilitará el día 15 y el último día de cada mes.
+        </p>
+        <p v-if="errorConfiguracionNomina" class="horario-individual-error" role="alert">{{ errorConfiguracionNomina }}</p>
+        <div class="modal-botones">
+          <ion-button class="btn-fantasma" :disabled="guardandoConfiguracionNomina" @click="cerrarEditorNomina">Cancelar</ion-button>
+          <ion-button class="btn-primario" :disabled="guardandoConfiguracionNomina" @click="guardarConfiguracionNomina">
+            {{ guardandoConfiguracionNomina ? 'Guardando...' : 'Guardar configuración' }}
+          </ion-button>
+        </div>
+      </div>
+    </ion-modal>
+
+    <ion-modal :is-open="mostrarModalAdelanto" class="modal-horario-individual" :backdrop-dismiss="!guardandoAdelanto" @didDismiss="cerrarModalAdelanto">
+      <div class="modal-contenido horario-individual-contenido">
+        <div class="modal-header horario-modal-header">
+          <div class="modal-header-left">
+            <div class="modal-header-icon"><ion-icon :icon="cashOutline" /></div>
+            <div>
+              <p class="modal-titulo">Registrar adelanto</p>
+              <p class="modal-subtitulo">{{ empleadoAdelantoNombre }}</p>
+            </div>
+          </div>
+          <button class="modal-cerrar" type="button" aria-label="Cerrar adelanto" :disabled="guardandoAdelanto" @click="cerrarModalAdelanto">
+            <ion-icon :icon="closeOutline" />
+          </button>
+        </div>
+        <p class="horario-individual-ayuda">
+          El adelanto no puede superar el saldo pendiente de {{ formatearMonto(montoAdelantoMaximo) }}.
+        </p>
+        <label class="modal-label">
+          Monto del adelanto
+          <input
+            v-model="montoAdelantoBorrador"
+            type="number"
+            min="0.01"
+            :max="montoAdelantoMaximo"
+            step="0.01"
+            :disabled="guardandoAdelanto"
+            class="input-select"
+          />
+        </label>
+        <p class="horario-individual-ayuda">
+          Se descontarán aproximadamente {{ formatearDuracion(horasAdelantoBorrador) }} de conexión, empezando por los registros más antiguos.
+        </p>
+        <p v-if="errorAdelanto" class="horario-individual-error" role="alert">{{ errorAdelanto }}</p>
+        <div class="modal-botones">
+          <ion-button class="btn-fantasma" :disabled="guardandoAdelanto" @click="cerrarModalAdelanto">Cancelar</ion-button>
+          <ion-button class="btn-primario" :disabled="guardandoAdelanto || montoAdelantoMaximo <= 0" @click="confirmarAdelanto">
+            {{ guardandoAdelanto ? 'Registrando...' : 'Registrar adelanto' }}
+          </ion-button>
+        </div>
       </div>
     </ion-modal>
 
@@ -1347,255 +1193,47 @@
         </div>
       </div>
     </ion-modal>
-    <ion-modal
+    <CalabrioAdminView
       :is-open="mostrarModalHorarioPersonalAdmin"
-      class="modal-horario-individual calendario-admin-persona-modal"
-      @didDismiss="cerrarHorarioPersonalAdmin"
-    >
-      <div class="horario-individual-contenido calendario-admin-persona-contenido">
-        <div class="modal-header horario-modal-header">
-          <div class="modal-header-left">
-            <div class="modal-header-icon"><ion-icon :icon="calendarClearOutline" /></div>
-            <div>
-              <p class="modal-titulo">Calabrio</p>
-              <p class="modal-subtitulo">Toca una conexión para agregar una pausa, o un área verde o gris para programar almuerzo.</p>
-            </div>
-          </div>
-          <button class="modal-cerrar" type="button" aria-label="Cerrar horario del personal" @click="cerrarHorarioPersonalAdmin">
-            <ion-icon :icon="closeOutline" />
-          </button>
-        </div>
-
-        <label class="calendario-admin-persona-selector">
-          <span>Empleado</span>
-          <select v-model="empleadoCalendarioAdminId" class="input-select">
-            <option value="">Selecciona un empleado</option>
-            <option v-for="empleado in empleadosOrdenadosCalabrio" :key="empleado.id" :value="empleado.id">
-              {{ empleado.nombre }}
-            </option>
-          </select>
-        </label>
-
-        <template v-if="empleadoCalendarioAdminId">
-          <div class="calendario-mes-navegacion calendario-semana-navegacion">
-            <button class="calendario-flecha semana-anterior" type="button" aria-label="Semana anterior" @click="semanaAdminPersonaOffset--">Anterior</button>
-            <div class="calendario-semana-centro">
-              <strong>{{ rangoSemanaAdminPersona }}</strong>
-              <button class="calendario-flecha" type="button" :disabled="semanaAdminPersonaOffset === 0" @click="semanaAdminPersonaOffset = 0">Hoy</button>
-            </div>
-            <button class="calendario-flecha semana-siguiente" type="button" aria-label="Semana siguiente" @click="semanaAdminPersonaOffset++">Siguiente</button>
-          </div>
-
-          <div class="usuario-semana-scroll calendario-admin-persona-scroll">
-            <div class="usuario-semana-calendario">
-              <div class="usuario-semana-cabecera">
-                <div class="usuario-semana-eje-cabecera">Hora</div>
-                <div
-                  v-for="dia in calendarioAdminPersonaSemana"
-                  :key="dia.fecha"
-                  ref="diasAdminPersonaRefs"
-                  class="usuario-semana-dia-cabecera"
-                  :class="{ hoy: dia.fecha === fechaDeHoy, futuro: dia.fecha > fechaDeHoy }"
-                >
-                  <strong>{{ formatearDiaSemana(dia.fecha) }}</strong>
-                  <span>{{ formatearFecha(dia.fecha) }}</span>
-                  <div v-if="dia.turno && !dia.turno.libre" class="usuario-semana-turno-programado">
-                    <span class="usuario-semana-turno-hora">
-                      <small>Hora inicio</small>
-                      <strong>{{ dia.turno.horaInicio }}</strong>
-                    </span>
-                    <span
-                      v-if="dia.turno.horaAlmuerzoInicio && dia.turno.horaAlmuerzoFin"
-                      class="usuario-semana-turno-almuerzo"
-                    >
-                      <small>Almuerzo</small>
-                      <strong>{{ dia.turno.horaAlmuerzoInicio }}–{{ dia.turno.horaAlmuerzoFin }}</strong>
-                    </span>
-                    <span class="usuario-semana-turno-hora">
-                      <small>Hora salida</small>
-                      <strong>{{ dia.turno.horaFin }}</strong>
-                    </span>
-                  </div>
-                  <div v-else class="usuario-semana-turno-programado sin-horario">
-                    {{ dia.turno?.libre ? 'Libre' : 'Sin turno' }}
-                  </div>
-                </div>
-              </div>
-              <div
-                class="usuario-semana-cuerpo"
-                :style="{ height: `${rangoHorarioAdminPersona.duracion * 56}px` }"
-              >
-                <div class="usuario-semana-eje">
-                  <span
-                    v-for="hora in rangoHorarioAdminPersona.marcas"
-                    :key="hora"
-                    :style="{ top: `${((hora - rangoHorarioAdminPersona.inicio) / rangoHorarioAdminPersona.duracion) * 100}%` }"
-                  >
-                    {{ formatearHoraCalendario(hora) }}
-                  </span>
-                </div>
-                <div
-                  v-for="dia in calendarioAdminPersonaSemana"
-                  :key="dia.fecha"
-                  class="usuario-semana-columna"
-                  :class="{ hoy: dia.fecha === fechaDeHoy }"
-                >
-                  <span
-                    v-for="hora in rangoHorarioAdminPersona.marcas"
-                    :key="hora"
-                    class="usuario-semana-linea"
-                    :style="{ top: `${((hora - rangoHorarioAdminPersona.inicio) / rangoHorarioAdminPersona.duracion) * 100}%` }"
-                  ></span>
-                  <article
-                    v-if="dia.turno && !dia.turno.libre && dia.progreso && dia.posicion"
-                    class="usuario-semana-turno"
-                    :style="{ top: `${dia.posicion.top}%`, height: `${dia.posicion.alto}%` }"
-                    :title="`${dia.turno.horaInicio} - ${dia.turno.horaFin} · ${dia.progreso.estado}`"
-                  >
-                    <div
-                      class="usuario-semana-progreso"
-                      :class="{ 'sin-control-asistencia': dia.progreso.sinControlAsistencia }"
-                      :aria-label="dia.progreso.estado"
-                      @click="abrirAgregarAlmuerzoEnCalabrio($event, dia.fecha, dia.turno)"
-                    >
-                      <span class="usuario-semana-segmento retraso" :style="{ height: `${dia.progreso.retraso}%` }" aria-hidden="true"></span>
-                      <span class="usuario-semana-segmento pasado" :style="{ height: `${dia.progreso.pasado}%` }" aria-hidden="true"></span>
-                      <span
-                        class="usuario-semana-segmento restante"
-                        :style="{ height: `${dia.progreso.restante}%` }"
-                        aria-hidden="true"
-                        @click.stop="abrirAgregarEventoEnZonaRestante($event, dia.fecha, dia.turno)"
-                      ></span>
-                      <button
-                        v-if="dia.almuerzo"
-                        type="button"
-                        class="usuario-semana-almuerzo usuario-semana-almuerzo-button"
-                        :style="{ top: `${dia.almuerzo.top}%`, height: `${dia.almuerzo.alto}%` }"
-                        :title="`Almuerzo ${dia.almuerzo.horaInicio}–${dia.almuerzo.horaFin}`"
-                        :aria-label="`Editar almuerzo de ${dia.almuerzo.horaInicio} a ${dia.almuerzo.horaFin}`"
-                        @click.stop="abrirAlmuerzoDesdeCalabrio(empleadoCalendarioAdminId, dia.fecha)"
-                      >
-                        <span>Almuerzo · {{ dia.almuerzo.horaInicio }}–{{ dia.almuerzo.horaFin }}</span>
-                      </button>
-                      <button
-                        v-for="tramo in dia.tramosConectados"
-                        :key="tramo.id"
-                        type="button"
-                        class="usuario-semana-agregar-evento"
-                        :style="{ top: `${tramo.top}%`, height: `${tramo.alto}%` }"
-                        :aria-label="`Agregar evento a la conexión de ${formatearHoraIncidencia(tramo.inicio)} a ${formatearHoraIncidencia(tramo.fin)}`"
-                        title="Agregar evento en este tramo conectado"
-                        @click.stop="abrirAgregarEventoEnTramoCalendario($event, dia.fecha, tramo)"
-                      ></button>
-                      <button
-                        v-for="incidencia in dia.progreso.incidencias"
-                        :key="`${incidencia.tipo}-${incidencia.inicio}`"
-                        type="button"
-                        class="usuario-semana-incidencia"
-                        :class="incidencia.tipo"
-                        :style="{ top: `${incidencia.top}%`, height: `${incidencia.alto}%` }"
-                        :aria-label="`Ver detalle: ${incidencia.etiqueta}`"
-                        :title="incidencia.etiqueta"
-                        @click.stop="abrirEventoDesdeCalabrio(incidencia, dia.progreso.incidencias, empleadoCalendarioAdminId, dia.fecha)"
-                      >
-                        <span>
-                          {{ incidencia.tipo === 'falto' ? 'Faltó · ' : '' }}{{ formatearHoraIncidencia(incidencia.inicio) }}–{{ formatearHoraIncidencia(incidencia.fin) }}
-                        </span>
-                      </button>
-                    </div>
-                  </article>
-                  <div
-                    v-if="dia.fecha === fechaDeHoy && posicionHoraActualAdminPersona !== null"
-                    class="usuario-semana-ahora"
-                    :style="{ top: `${posicionHoraActualAdminPersona}%` }"
-                    aria-hidden="true"
-                  ></div>
-                </div>
-              </div>
-            </div>
-            <div class="usuario-semana-leyenda" aria-label="Leyenda del progreso del turno">
-              <span><i class="restante"></i>Restante / futuro</span>
-              <span><i class="pasado"></i>Transcurrido</span>
-              <span><i class="retraso"></i>Tarde / salida temprana / falta</span>
-              <span><i class="pausado"></i>Pausado</span>
-              <span><i class="almuerzo"></i>Almuerzo · no pagado</span>
-              <span><i class="administracion"></i>Administrador: sin seguimiento</span>
-              <button class="usuario-semana-ayuda" type="button" aria-label="Ayuda sobre los colores del calendario" @click="abrirAyudaSemana">?</button>
-            </div>
-          </div>
-        </template>
-        <div v-else class="calendario-admin-persona-vacio">
-          {{ empleados.length ? 'Selecciona un empleado para ver su horario.' : 'No hay empleados disponibles.' }}
-        </div>
-      </div>
-    </ion-modal>
-    <ion-modal
-      :is-open="detalleCalendarioSemana !== null"
-      class="modal-horario-individual calendario-ayuda-modal"
-      @didDismiss="cerrarDetalleCalendarioSemana"
-    >
-      <div class="horario-individual-contenido calendario-ayuda-contenido">
-        <div class="modal-header horario-modal-header">
-          <div class="modal-header-left">
-            <div class="modal-header-icon calendario-ayuda-icono">?</div>
-            <div>
-              <p class="modal-titulo">{{ detalleCalendarioSemana?.titulo }}</p>
-              <p v-if="detalleCalendarioSemana?.tipo === 'ayuda' && detalleCalendarioSemana.subtitulo" class="modal-subtitulo">
-                {{ detalleCalendarioSemana.subtitulo }}
-              </p>
-            </div>
-          </div>
-          <button class="modal-cerrar" type="button" aria-label="Cerrar información" @click="cerrarDetalleCalendarioSemana">
-            <ion-icon :icon="closeOutline" />
-          </button>
-        </div>
-
-        <div v-if="detalleCalendarioSemana?.tipo === 'ayuda'" class="calendario-ayuda-lista">
-          <div class="calendario-ayuda-item">
-            <i class="restante"></i>
-            <div><strong>Verde claro: restante o futuro</strong><p>Tiempo que falta del turno de hoy o un turno programado para los próximos días.</p></div>
-          </div>
-          <div class="calendario-ayuda-item">
-            <i class="pasado"></i>
-            <div><strong>Gris: tiempo transcurrido</strong><p>Parte del turno que ya pasó. Los días anteriores se conservan en gris, salvo las incidencias marcadas.</p></div>
-          </div>
-          <div class="calendario-ayuda-item">
-            <i class="retraso"></i>
-            <div><strong>Rojo: tardanza, salida temprana o falta</strong><p>La tardanza va desde la hora programada hasta la primera entrada registrada. La salida temprana va desde la última salida hasta el fin del turno cuando no hubo reconexión. Si el turno terminó y no hubo ninguna entrada, se marca toda la jornada como “Faltó”.</p></div>
-          </div>
-          <div class="calendario-ayuda-item">
-            <i class="pausado"></i>
-            <div><strong>Naranja: pausa</strong><p>Tiempo entre una desconexión y la siguiente reconexión. Si sigue pausado, se muestra desde la salida hasta la hora actual.</p></div>
-          </div>
-          <div class="calendario-ayuda-item">
-            <i class="hora-actual"></i>
-            <div><strong>Línea roja: hora actual</strong><p>Indica la hora de este momento dentro del calendario.</p></div>
-          </div>
-          <div class="calendario-ayuda-item">
-            <i class="administracion"></i>
-            <div><strong>Ocre: administrador sin seguimiento</strong><p>Los administradores no usan el registro de asistencia; el color no indica conexión ni falta.</p></div>
-          </div>
-        </div>
-        <div v-else-if="detalleCalendarioSemana" class="calendario-incidencia-detalle" :class="detalleCalendarioSemana.tipo">
-          <i></i>
-          <div>
-            <p>{{ detalleCalendarioSemana.subtitulo }}</p>
-          </div>
-        </div>
-        <div class="modal-botones">
-          <ion-button class="btn-primario" @click="cerrarDetalleCalendarioSemana">Entendido</ion-button>
-        </div>
-      </div>
-    </ion-modal>
+      :employee-id="empleadoCalendarioAdminId"
+      :employees="empleadosOrdenadosCalabrio"
+      :days="calendarioAdminPersonaSemana"
+      :all-days="calendarioAdminTodosSemana"
+      :today="fechaDeHoy"
+      :week-range="rangoSemanaAdminPersona"
+      :week-offset="semanaAdminPersonaOffset"
+      :time-range="rangoHorarioAdminPersona"
+      :all-time-range="rangoHorarioAdminTodos"
+      :current-time-position="posicionHoraActualAdminPersona"
+      :all-current-time-position="posicionHoraActualAdminTodos"
+      :detail="detalleCalendarioSemana"
+      :format-weekday="formatearDiaSemana"
+      :format-date="formatearFecha"
+      :format-calendar-hour="formatearHoraCalendario"
+      :format-incident-hour="formatearHoraIncidencia"
+      @close="cerrarHorarioPersonalAdmin"
+      @close-detail="cerrarDetalleCalendarioSemana"
+      @update:employee-id="empleadoCalendarioAdminId = $event"
+      @previous-week="semanaAdminPersonaOffset--"
+      @today="semanaAdminPersonaOffset = 0"
+      @next-week="semanaAdminPersonaOffset++"
+      @help="abrirAyudaSemana"
+      @add-lunch="abrirAgregarAlmuerzoEnCalabrio"
+      @add-event-in-remainder="abrirAgregarEventoEnZonaRestante"
+      @edit-lunch="abrirAlmuerzoDesdeCalabrio"
+      @add-event-to-connection="abrirAgregarEventoEnTramoCalendario"
+      @open-incident="abrirEventoDesdeCalabrio"
+    />
   </AppShell>
 </template>
 <script setup lang="ts">
 import { IonButton, IonIcon, IonModal, onIonViewWillEnter } from '@ionic/vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppShell from '@/components/AppShell.vue'
+import CalabrioAdminView from '@/components/CalabrioAdminView.vue'
 import { useRouter } from 'vue-router'
 import { jsPDF } from 'jspdf'
-import { useHorarios, type NotificacionHorario, type RegistroJornada, type TurnoProgramado } from '@/composables/Usehorarios'
+import { useHorarios, type NotificacionHorario, type ProgramacionPago, type RegistroJornada, type TurnoProgramado } from '@/composables/Usehorarios'
 import { combinarFechaHoraCentroamerica, fechaHoyCentroamerica } from '@/composables/useFechas'
 import { useSesion } from '@/composables/useSesion'
 import {
@@ -1608,19 +1246,20 @@ import {
   downloadOutline,
   peopleOutline,
   refreshOutline,
-  searchOutline,
   timeOutline,
   trashOutline,
 } from 'ionicons/icons'
 
 const {
-  cargando,
-  error,
   cargarHorarios,
   empleados,
   periodoPago,
   refrescarPersonal,
   actualizarPagoPorHora,
+  guardarPagoPorHoraAhora,
+  programacionPago,
+  actualizarProgramacionPago,
+  guardarProgramacionPagoAhora,
   encontrarEmpleadoPara,
   turnos,
   registros,
@@ -1637,13 +1276,12 @@ const {
   horasConectadasDeRegistro,
   horasDeRegistro,
   montoDeRegistro,
-  registrosDe,
   horasPendientesDe,
   montoPendienteDe,
-  marcarComoPagado,
+  crearSolicitudPagoNomina,
+  registrarPagoNomina,
   ultimoPagoDe,
   estadoPuntualidad,
-  programarTurno,
   programarTurnosSemana,
   guardarTurnosAhora,
   guardarRegistrosAhora,
@@ -1652,8 +1290,6 @@ const {
   eliminarTurnoGuardado,
   turnoDeHoyDe,
   proximoTurnoDe,
-  turnosDeFecha,
-  todosLosTurnosFuturos,
   notificaciones,
   formatearHora,
   formatearMonto,
@@ -1710,7 +1346,7 @@ const formatearFechaLocal = (fecha: Date) => {
   return `${anio}-${mes}-${dia}`
 }
 const abrirHorarioPersonalAdmin = () => {
-  empleadoCalendarioAdminId.value = ''
+  empleadoCalendarioAdminId.value = 'todos'
   semanaAdminPersonaOffset.value = 0
   mostrarModalHorarioPersonalAdmin.value = true
 }
@@ -1718,12 +1354,11 @@ const cerrarHorarioPersonalAdmin = () => {
   mostrarModalHorarioPersonalAdmin.value = false
 }
 const fechaDeHoy = fechaHoyCentroamerica()
-const fechaCalendarioAdmin = ref(fechaDeHoy)
 const vistaCalendario = ref<'semana' | 'mes'>('semana')
 const semanaAdminOffset = ref(0)
 const semanaUsuarioOffset = ref(0)
 const mostrarModalHorarioPersonalAdmin = ref(false)
-const empleadoCalendarioAdminId = ref('')
+const empleadoCalendarioAdminId = ref('todos')
 const semanaAdminPersonaOffset = ref(0)
 const mesCalendarioOffset = ref(0)
 const nombresDiasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
@@ -1740,61 +1375,35 @@ const nombreMesCalendario = computed(() => {
   return fecha.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
 })
 
-/* ───────────── Admin: programar turno ───────────── */
-interface DiaHorarioModal {
-  fecha: string
-  libre: boolean
-  horaInicio: string
-  horaFin: string
-  horaAlmuerzoInicio: string
-  horaAlmuerzoFin: string
-}
-
 const mostrarModalHorario = ref(false)
 const mostrarModalHorarioIndividual = ref(false)
-const mostrarModalReportes = ref(false)
 const mostrarModalCiclosPagados = ref(false)
+const mostrarModalEditarNomina = ref(false)
+const empleadoNominaEditandoId = ref('')
+const guardandoConfiguracionNomina = ref(false)
+const errorConfiguracionNomina = ref('')
+const mostrarModalAdelanto = ref(false)
+const empleadoAdelantoId = ref('')
+const montoAdelantoBorrador = ref('')
+const procesandoPagoEmpleadoId = ref('')
+const errorPagoNomina = reactive<Record<string, string>>({})
+const solicitudesPagoNomina = reactive<Record<string, string>>({})
+const guardandoAdelanto = ref(false)
+const errorAdelanto = ref('')
+const nominaBorrador = reactive<{
+  pagoPorHora: string
+  frecuencia: ProgramacionPago['frecuencia'] | ''
+  diaSemana: string
+  diaMes: string
+}>({
+  pagoPorHora: '',
+  frecuencia: '',
+  diaSemana: '',
+  diaMes: '',
+})
 const mesCicloPagoSeleccionado = ref('')
-const fechaReporteSeleccionada = ref(fechaDeHoy)
-const fechaReporteInput = ref<HTMLInputElement | null>(null)
-const fechaReporteEtiqueta = computed(() =>
-  fechaReporteSeleccionada.value.split('-').reverse().join('/')
-)
-const abrirSelectorFechaReporte = () => {
-  const selector = fechaReporteInput.value
-  if (!selector) return
-  try {
-    if (typeof selector.showPicker === 'function') {
-      selector.showPicker()
-      return
-    }
-    selector.click()
-  } catch (error) {
-    console.warn('No se pudo abrir el selector de fecha nativo:', error)
-    selector.focus()
-    selector.click()
-  }
-}
-const busquedaConexion = ref('')
-const estadoConexionActivo = ref<boolean | null>(null)
-const busquedaEventos = ref('')
-const tipoEventoActivo = ref<'entrada_tarde' | 'reanudacion' | 'salida' | 'salida_temprana' | 'pausa' | 'almuerzo' | 'falto' | null>(null)
-const filtrosEstadoConexion = [
-  { estado: true, etiqueta: 'Tarde', clase: 'tarde' },
-  { estado: false, etiqueta: 'A tiempo', clase: 'reanudacion' },
-] as const
-const filtrosTipoEvento = [
-  { tipo: 'entrada_tarde', etiqueta: 'Tarde', clase: 'tarde' },
-  { tipo: 'reanudacion', etiqueta: 'Reanudación', clase: 'reanudacion' },
-  { tipo: 'salida', etiqueta: 'Salida', clase: 'salida' },
-  { tipo: 'salida_temprana', etiqueta: 'Salida temprana', clase: 'salida' },
-  { tipo: 'pausa', etiqueta: 'Pausa', clase: 'pausa' },
-  { tipo: 'almuerzo', etiqueta: 'Almuerzo', clase: 'almuerzo' },
-  { tipo: 'falto', etiqueta: 'Faltó', clase: 'tarde' },
-] as const
 const empleadoHorarioId = ref('')
 const semanaInicioHorario = ref(fechaDeHoy)
-const pagosPorHoraEditando = reactive<Record<string, string>>({})
 const guardandoHorarioIndividual = ref(false)
 const errorHorarioIndividual = ref('')
 const horarioIndividual = reactive({
@@ -1890,18 +1499,178 @@ const guardarEdicionConexion = async () => {
   }
 }
 
-const actualizarPagoPorHoraEnEdicion = (empleadoId: string, valor: string) => {
-  pagosPorHoraEditando[empleadoId] = valor
+const empleadoNominaEditandoNombre = computed(() =>
+  empleados.value.find((empleado) => empleado.id === empleadoNominaEditandoId.value)?.nombre ?? 'Empleado'
+)
+
+const empleadoAdelantoNombre = computed(() =>
+  empleados.value.find((empleado) => empleado.id === empleadoAdelantoId.value)?.nombre ?? 'Empleado'
+)
+
+const montoAdelantoMaximo = computed(() =>
+  empleadoAdelantoId.value ? montoPendienteDe(empleadoAdelantoId.value) : 0
+)
+
+const horasAdelantoBorrador = computed(() => {
+  const pagoPorHora = empleados.value.find((empleado) => empleado.id === empleadoAdelantoId.value)?.pagoPorHora ?? 0
+  const monto = Number(montoAdelantoBorrador.value)
+  return pagoPorHora > 0 && Number.isFinite(monto) ? Math.min(monto, montoAdelantoMaximo.value) / pagoPorHora : 0
+})
+
+const esFechaPago = (empleadoId: string, fecha = fechaHoyCentroamerica()) => {
+  const programacion = programacionPago.value[empleadoId]
+  if (!programacion) return false
+  const [anio, mes, dia] = fecha.split('-').map(Number)
+  if (![anio, mes, dia].every(Number.isInteger)) return false
+  const ultimoDia = new Date(Date.UTC(anio, mes, 0)).getUTCDate()
+  if (programacion.frecuencia === 'semanal') {
+    return new Date(Date.UTC(anio, mes - 1, dia)).getUTCDay() === programacion.diaSemana
+  }
+  if (programacion.frecuencia === 'quincenal') return dia === 15 || dia === ultimoDia
+  if (programacion.frecuencia === 'mensual') return dia === Math.min(programacion.diaMes ?? 1, ultimoDia)
+  return false
 }
 
-const guardarPagoPorHora = (empleadoId: string) => {
-  const valor = pagosPorHoraEditando[empleadoId]
-  if (valor === undefined || valor.trim() === '') {
-    delete pagosPorHoraEditando[empleadoId]
+const abrirEditorNomina = (empleadoId: string) => {
+  const empleado = empleados.value.find((item) => item.id === empleadoId)
+  if (!empleado) return
+  const programacion = programacionPago.value[empleadoId]
+  empleadoNominaEditandoId.value = empleadoId
+  nominaBorrador.pagoPorHora = String(empleado.pagoPorHora ?? 0)
+  nominaBorrador.frecuencia = programacion?.frecuencia ?? ''
+  nominaBorrador.diaSemana = programacion?.diaSemana === undefined ? '' : String(programacion.diaSemana)
+  nominaBorrador.diaMes = programacion?.diaMes === undefined ? '' : String(programacion.diaMes)
+  errorConfiguracionNomina.value = ''
+  mostrarModalEditarNomina.value = true
+}
+
+const abrirModalAdelanto = (empleadoId: string) => {
+  empleadoAdelantoId.value = empleadoId
+  montoAdelantoBorrador.value = ''
+  errorAdelanto.value = ''
+  mostrarModalAdelanto.value = true
+}
+
+const cerrarModalAdelanto = () => {
+  if (guardandoAdelanto.value) return
+  mostrarModalAdelanto.value = false
+  empleadoAdelantoId.value = ''
+  montoAdelantoBorrador.value = ''
+  errorAdelanto.value = ''
+}
+
+const procesarPagoProgramado = async (empleadoId: string) => {
+  if (procesandoPagoEmpleadoId.value) return
+  if (!programacionPago.value[empleadoId]) {
+    errorPagoNomina[empleadoId] = 'Configura la programación de pago antes de registrar la nómina.'
     return
   }
-  actualizarPagoPorHora(empleadoId, Number(valor))
-  delete pagosPorHoraEditando[empleadoId]
+  if (!esFechaPago(empleadoId)) {
+    errorPagoNomina[empleadoId] = 'Hoy no corresponde el pago regular programado para este empleado.'
+    return
+  }
+
+  const claveSolicitud = `nomina:${empleadoId}`
+  solicitudesPagoNomina[claveSolicitud] ??= crearSolicitudPagoNomina()
+  procesandoPagoEmpleadoId.value = empleadoId
+  errorPagoNomina[empleadoId] = ''
+  try {
+    await registrarPagoNomina({
+      solicitudId: solicitudesPagoNomina[claveSolicitud],
+      empleadoId,
+      tipo: 'nomina',
+      usuario: usuarioActual.value?.nombre,
+    })
+    delete solicitudesPagoNomina[claveSolicitud]
+  } catch (error) {
+    errorPagoNomina[empleadoId] = error instanceof Error ? error.message : 'No se pudo registrar el pago de nómina.'
+  } finally {
+    procesandoPagoEmpleadoId.value = ''
+  }
+}
+
+const confirmarAdelanto = async () => {
+  if (guardandoAdelanto.value || !empleadoAdelantoId.value) return
+  const empleadoId = empleadoAdelantoId.value
+  const monto = Number(montoAdelantoBorrador.value)
+  if (!Number.isFinite(monto) || monto <= 0 || monto > montoAdelantoMaximo.value) {
+    errorAdelanto.value = `Ingresa un monto mayor que cero y no superior a ${formatearMonto(montoAdelantoMaximo.value)}.`
+    return
+  }
+
+  const claveSolicitud = `adelanto:${empleadoId}`
+  solicitudesPagoNomina[claveSolicitud] ??= crearSolicitudPagoNomina()
+  guardandoAdelanto.value = true
+  procesandoPagoEmpleadoId.value = empleadoId
+  errorAdelanto.value = ''
+  errorPagoNomina[empleadoId] = ''
+  try {
+    await registrarPagoNomina({
+      solicitudId: solicitudesPagoNomina[claveSolicitud],
+      empleadoId,
+      tipo: 'adelanto',
+      monto,
+      usuario: usuarioActual.value?.nombre,
+    })
+    delete solicitudesPagoNomina[claveSolicitud]
+    guardandoAdelanto.value = false
+    cerrarModalAdelanto()
+  } catch (error) {
+    errorAdelanto.value = error instanceof Error ? error.message : 'No se pudo registrar el adelanto.'
+  } finally {
+    guardandoAdelanto.value = false
+    procesandoPagoEmpleadoId.value = ''
+  }
+}
+
+const cerrarEditorNomina = () => {
+  if (guardandoConfiguracionNomina.value) return
+  mostrarModalEditarNomina.value = false
+  empleadoNominaEditandoId.value = ''
+  errorConfiguracionNomina.value = ''
+}
+
+const guardarConfiguracionNomina = async () => {
+  if (guardandoConfiguracionNomina.value || !empleadoNominaEditandoId.value) return
+  const pagoPorHora = Number(nominaBorrador.pagoPorHora)
+  if (!Number.isFinite(pagoPorHora) || pagoPorHora < 0 || !nominaBorrador.frecuencia) {
+    errorConfiguracionNomina.value = 'Ingresa un pago por hora válido y selecciona la frecuencia.'
+    return
+  }
+
+  let programacion: ProgramacionPago
+  if (nominaBorrador.frecuencia === 'semanal') {
+    const diaSemana = Number(nominaBorrador.diaSemana)
+    if (!Number.isInteger(diaSemana) || diaSemana < 0 || diaSemana > 6) {
+      errorConfiguracionNomina.value = 'Selecciona el día de pago semanal.'
+      return
+    }
+    programacion = { frecuencia: 'semanal', diaSemana }
+  } else if (nominaBorrador.frecuencia === 'mensual') {
+    const diaMes = Number(nominaBorrador.diaMes)
+    if (!Number.isInteger(diaMes) || diaMes < 1 || diaMes > 31) {
+      errorConfiguracionNomina.value = 'Ingresa un día del mes entre 1 y 31.'
+      return
+    }
+    programacion = { frecuencia: 'mensual', diaMes }
+  } else {
+    programacion = { frecuencia: 'quincenal' }
+  }
+
+  guardandoConfiguracionNomina.value = true
+  errorConfiguracionNomina.value = ''
+  try {
+    actualizarPagoPorHora(empleadoNominaEditandoId.value, pagoPorHora)
+    actualizarProgramacionPago(empleadoNominaEditandoId.value, programacion)
+    await guardarPagoPorHoraAhora()
+    await guardarProgramacionPagoAhora()
+    mostrarModalEditarNomina.value = false
+    empleadoNominaEditandoId.value = ''
+  } catch (error) {
+    errorConfiguracionNomina.value = error instanceof Error ? error.message : 'No se pudo guardar la configuración de nómina.'
+  } finally {
+    guardandoConfiguracionNomina.value = false
+  }
 }
 
 const obtenerLunesDeFecha = (fecha: string) => {
@@ -2047,15 +1816,6 @@ const reiniciarPlantillaRapida = () => {
   plantillaRapida.horaAlmuerzoFin = ''
   plantillaRapida.libre = false
   diasSeleccionados.value = []
-}
-
-const formatearHora12 = (horaTexto: string | null | undefined) => {
-  if (!horaTexto) return '--:--'
-  const [h, m] = horaTexto.split(':').map(Number)
-  if (Number.isNaN(h) || Number.isNaN(m)) return horaTexto
-  const periodo = h >= 12 ? 'PM' : 'AM'
-  const hora12 = h % 12 === 0 ? 12 : h % 12
-  return `${hora12}:${String(m).padStart(2, '0')} ${periodo}`
 }
 
 const esAlmuerzoValido = (
@@ -2876,9 +2636,26 @@ const rangoSemanaAdminPersona = computed(() => {
   return `${formatearFecha(dias[0].fecha)} - ${formatearFecha(dias[dias.length - 1].fecha)}`
 })
 
+const estadoPagoConexion = (empleadoId: string, fecha: string): 'pagado' | 'parcial' | 'pendiente' => {
+  const registro = registros.value.find((item) => item.empleadoId === empleadoId && item.fecha === fecha)
+  if (registro?.pagado) return 'pagado'
+  if (registro && (Number(registro.horasPagadas) || 0) > 0) {
+    const horasPagadas = Number(registro.horasPagadas) || 0
+    if (horasPagadas >= horasDeRegistro(registro, ahora.value) - 0.0000005) return 'pagado'
+    return 'parcial'
+  }
+  const pagosDeFecha = pagos.value.filter((pago) =>
+    pago.empleadoId === empleadoId && pago.fechasPagadas?.includes(fecha)
+  )
+  if (pagosDeFecha.some((pago) => pago.tipo === 'adelanto')) return 'parcial'
+  return pagosDeFecha.length > 0 ? 'pagado' : 'pendiente'
+}
+
 const calendarioAdminPersonaSemana = computed(() =>
   semanaAdminPersona.value.map((dia) => ({
     ...dia,
+    pagado: estadoPagoConexion(empleadoCalendarioAdminId.value, dia.fecha) === 'pagado',
+    parcial: estadoPagoConexion(empleadoCalendarioAdminId.value, dia.fecha) === 'parcial',
     progreso: dia.turno
       ? progresoTurnoFecha(dia.fecha, dia.turno, empleadoCalendarioAdminId.value)
       : null,
@@ -2887,6 +2664,41 @@ const calendarioAdminPersonaSemana = computed(() =>
       : null,
     almuerzo: posicionAlmuerzoCalendario(dia.turno),
     tramosConectados: tramosConectadosCalendario(dia.fecha, dia.turno, empleadoCalendarioAdminId.value),
+  }))
+)
+
+const turnosAdminSemanaTodos = computed(() => {
+  const fechas = new Set(semanaAdminPersona.value.map((dia) => dia.fecha))
+  return turnos.value.filter((turno) => fechas.has(turno.fecha) && !turno.libre)
+})
+
+const rangoHorarioAdminTodos = computed(() =>
+  calcularRangoHorarioSemana(
+    turnosAdminSemanaTodos.value.map((turno) => ({ turno }))
+  )
+)
+
+const calendarioAdminTodosSemana = computed(() =>
+  semanaAdminPersona.value.map((dia) => ({
+    fecha: dia.fecha,
+    empleados: empleadosOrdenadosCalabrio.value.flatMap((empleado) => {
+      const turno = turnos.value.find((item) =>
+        item.empleadoId === empleado.id && item.fecha === dia.fecha && !item.libre
+      )
+      if (!turno) return []
+
+      return [{
+        empleadoId: empleado.id,
+        empleadoNombre: empleado.nombre,
+        turno,
+        pagado: estadoPagoConexion(empleado.id, dia.fecha) === 'pagado',
+        parcial: estadoPagoConexion(empleado.id, dia.fecha) === 'parcial',
+        progreso: progresoTurnoFecha(dia.fecha, turno, empleado.id),
+        posicion: posicionTurnoSemana(turno, rangoHorarioAdminTodos.value),
+        almuerzo: posicionAlmuerzoCalendario(turno),
+        tramosConectados: tramosConectadosCalendario(dia.fecha, turno, empleado.id),
+      }]
+    }),
   }))
 )
 
@@ -2906,8 +2718,15 @@ const posicionHoraActualAdminPersona = computed(() => {
   return ((horaActual - rango.inicio) / rango.duracion) * 100
 })
 
+const posicionHoraActualAdminTodos = computed(() => {
+  const rango = rangoHorarioAdminTodos.value
+  const inicioDia = combinarFechaHoraCentroamerica(fechaDeHoy, '00:00').getTime()
+  const horaActual = (ahora.value.getTime() - inicioDia) / 3_600_000
+  if (horaActual < rango.inicio || horaActual > rango.inicio + rango.duracion) return null
+  return ((horaActual - rango.inicio) / rango.duracion) * 100
+})
+
 const diasSemanaRefs = ref<HTMLElement[]>([])
-const diasAdminPersonaRefs = ref<HTMLElement[]>([])
 const centrarDiaActual = async () => {
   if (typeof window === 'undefined' || window.innerWidth > 900 || vistaCalendario.value !== 'semana') return
   await nextTick()
@@ -2915,28 +2734,10 @@ const centrarDiaActual = async () => {
   diasSemanaRefs.value[indiceHoy]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
 }
 
-const centrarDiaAdminPersona = async () => {
-  if (
-    typeof window === 'undefined' ||
-    window.innerWidth > 900 ||
-    !mostrarModalHorarioPersonalAdmin.value ||
-    semanaAdminPersonaOffset.value !== 0
-  ) return
-  await nextTick()
-  const indiceHoy = semanaAdminPersona.value.findIndex((dia) => dia.fecha === fechaDeHoy)
-  diasAdminPersonaRefs.value[indiceHoy]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
-}
-
 watch([vistaCalendario, semanaUsuario], () => {
   void centrarDiaActual()
 }, { flush: 'post' })
-watch(
-  [mostrarModalHorarioPersonalAdmin, empleadoCalendarioAdminId, semanaAdminPersonaOffset],
-  () => void centrarDiaAdminPersona(),
-  { flush: 'post' }
-)
 
-const turnosAdminFecha = computed(() => turnosDeFecha(fechaCalendarioAdmin.value).value)
 const notificacionesAdmin = computed(() =>
   notificaciones.value.filter((n) => n.destinatario === 'administrador')
 )
@@ -2965,64 +2766,6 @@ const pausaNotificadaEsVisible = (notificacion: NotificacionHorario) => {
     ahora.value.getTime() - inicioPausa >= UMBRAL_PAUSA_MS &&
     ahora.value.getTime() < finTurno
 }
-const notificacionesUsuario = computed(() => {
-  const empleadoId = empleadoActivo.value?.id
-  if (!empleadoId) return []
-  return notificaciones.value
-    .filter((n) => n.destinatario === 'usuario' && n.empleadoId === empleadoId)
-    .slice(0, 5)
-})
-const tardanzasHoy = computed(() =>
-  notificacionesAdmin.value.filter((n) => n.tipo === 'entrada_tarde')
-)
-const reportesEntradaParaFecha = (fecha: string) =>
-  registros.value
-    .filter((registro) => registro.fecha === fecha)
-    .map((registro) => {
-      const empleado = empleados.value.find((e) => e.id === registro.empleadoId) ?? null
-      const turno = turnos.value.find((turno) =>
-        turno.empleadoId === registro.empleadoId && turno.fecha === fecha
-      ) ?? null
-      const puntualidad = estadoPuntualidad(registro, turno)
-      const segmentos = (registro.segmentos ?? []).map((segmento, index) => {
-        const inicio = new Date(segmento.inicio)
-        const fin = segmento.fin ? new Date(segmento.fin) : null
-        const horas = Math.max(((fin ?? ahora.value).getTime() - inicio.getTime()) / 1000 / 60 / 60, 0)
-        return {
-          index,
-          inicio: segmento.inicio,
-          fin: segmento.fin,
-          horas,
-          activo: !segmento.fin,
-        }
-      })
-      return {
-        registro,
-        empleado,
-        turno,
-        puntualidad,
-        segmentos,
-        totalHoras: horasDeRegistro(registro, ahora.value),
-        totalMonto: montoDeRegistro(registro, ahora.value),
-      }
-    })
-    .filter((item) => !!item.empleado)
-    .sort((a, b) => (a.registro.horaEntrada ?? '').localeCompare(b.registro.horaEntrada ?? ''))
-const reportesEntradaHoy = computed(() => reportesEntradaParaFecha(fechaDeHoy))
-const normalizarNombreEvento = (nombre: string) =>
-  nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
-const reportesEntradaFiltrados = computed(() => {
-  const busqueda = normalizarNombreEvento(busquedaConexion.value.trim())
-  return reportesEntradaHoy.value.filter((item) =>
-    (!busqueda || normalizarNombreEvento(item.empleado?.nombre ?? '').includes(busqueda)) &&
-    (estadoConexionActivo.value === null || !!item.puntualidad?.tarde === estadoConexionActivo.value)
-  )
-})
-const limpiarFiltrosConexion = () => {
-  busquedaConexion.value = ''
-  estadoConexionActivo.value = null
-}
-
 type EventoJornadaModal = Pick<
   NotificacionHorario,
   'id' | 'empleadoId' | 'empleadoNombre' | 'fecha' | 'hora' | 'mensaje' | 'minutos' | 'creadaAt'
@@ -3164,20 +2907,6 @@ const eventosJornadaHoy = computed<EventoJornadaModal[]>(() => {
 
   return [...eventosNotificados, ...eventosFalta, ...eventosAlmuerzo]
     .sort((a, b) => b.creadaAt.localeCompare(a.creadaAt))
-})
-const eventosJornadaSeleccionada = computed(() =>
-  eventosJornadaHoy.value.filter((evento) => evento.fecha === fechaReporteSeleccionada.value)
-)
-const limpiarFiltrosEventos = () => {
-  busquedaEventos.value = ''
-  tipoEventoActivo.value = null
-}
-const eventosJornadaFiltrados = computed(() => {
-  const busqueda = normalizarNombreEvento(busquedaEventos.value.trim())
-  return eventosJornadaSeleccionada.value.filter((evento) =>
-    (!busqueda || normalizarNombreEvento(evento.empleadoNombre).includes(busqueda)) &&
-    (!tipoEventoActivo.value || evento.tipo === tipoEventoActivo.value)
-  )
 })
 const empleadoEventoNombre = computed(() =>
   empleados.value.find((empleado) => empleado.id === eventoEmpleadoId.value)?.nombre ?? 'Empleado'
@@ -3378,14 +3107,6 @@ const eventoEditable = (evento: EventoJornadaModal) => {
   }
   return !!buscarPausaEnRegistro(registro, evento.hora)
 }
-const minutosPausaEvento = (evento: EventoJornadaModal) => {
-  const registro = registroParaEvento(evento.empleadoId, evento.fecha)
-  if (registro) {
-    const pausa = buscarPausaEnRegistro(registro, evento.hora)
-    if (pausa) return Math.floor((pausa.finMs - pausa.inicioMs) / 60000)
-  }
-  return evento.minutos ?? null
-}
 const horaCentroamericaParaInput = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', {
     timeZone: 'America/Guatemala',
@@ -3403,22 +3124,11 @@ const horaSalidaTempranaEditor = computed(() => {
   const finTurno = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
   return horaCentroamericaParaInput(new Date(finTurno - duracionEditorMinutos.value * 60_000).toISOString())
 })
-const abrirAgregarEvento = () => {
-  modoEditorEvento.value = 'agregar'
-  eventoSeleccionado.value = null
-  eventoEmpleadoId.value = ''
-  eventoFecha.value = fechaReporteSeleccionada.value
-  tipoEditorEvento.value = 'entrada_tarde'
-  horaEditorEvento.value = ''
-  duracionEditorEvento.value = 0
-  unidadDuracionEditor.value = 'minutos'
-  errorEditorEvento.value = ''
-  mostrarEditorEvento.value = true
-}
 const abrirAgregarEventoEnTramoCalendario = (
   event: MouseEvent,
   fecha: string,
-  tramo: TramoConectadoCalabrio
+  tramo: TramoConectadoCalabrio,
+  empleadoId: string
 ) => {
   const target = event.currentTarget
   if (!(target instanceof HTMLElement)) return
@@ -3434,7 +3144,6 @@ const abrirAgregarEventoEnTramoCalendario = (
     (tramo.inicio + fraccion * (tramo.fin - tramo.inicio)) / 60_000
   ) * 60_000
   const horaSeleccionada = Math.max(primerMinuto, Math.min(ultimoMinuto, minutoElegido))
-  const empleadoId = empleadoCalendarioAdminId.value
   if (!empleadoId) return
 
   modoEditorEvento.value = 'agregar'
@@ -4846,22 +4555,6 @@ const eliminarEvento = async () => {
     guardandoEvento.value = false
   }
 }
-const claseTipoEvento = (tipo: string) => {
-  if (tipo === 'entrada_tarde') return 'tardanza'
-  if (tipo === 'falto') return 'tardanza'
-  if (tipo === 'salida_temprana') return 'tardanza'
-  if (tipo === 'pausa') return 'pausa'
-  if (tipo === 'almuerzo') return 'almuerzo'
-  if (tipo === 'reanudacion') return 'reanudacion'
-  return ''
-}
-const claseFilaEvento = (tipo: EventoJornadaModal['tipo']) => {
-  if (tipo === 'entrada_tarde' || tipo === 'falto' || tipo === 'salida_temprana') return 'fila-evento-tarde'
-  if (tipo === 'pausa') return 'fila-evento-pausa'
-  if (tipo === 'almuerzo') return 'fila-evento-almuerzo'
-  if (tipo === 'reanudacion') return 'fila-evento-reanudacion'
-  return 'fila-evento-salida'
-}
 const formatearMinutosComoHoras = (minutos: number) => {
   const total = Math.max(0, Math.floor(minutos))
   const horas = Math.floor(total / 60)
@@ -4870,11 +4563,6 @@ const formatearMinutosComoHoras = (minutos: number) => {
   if (minutosRestantes === 0) return `${horas} h`
   return `${horas} h ${minutosRestantes} min`
 }
-const textoEventoJornada = (evento: EventoJornadaModal) =>
-  evento.mensaje.replace(/(\d+)\s*min\b/gi, (_coincidencia, minutos: string) =>
-    formatearMinutosComoHoras(Number(minutos))
-  )
-
 const calendarioAdminSemana = computed(() => {
   const lunes = new Date(`${fechaDeHoy}T00:00:00`)
   const diaSemana = lunes.getDay()
@@ -5221,9 +4909,22 @@ const estadoJornadaAdmin = (empleadoId: string) => {
   const fin = combinarFechaHoraCentroamerica(turno.fecha, turno.horaFin).getTime()
   const ahoraMs = ahora.value.getTime()
   const fueraDeHorario = ahoraMs < inicio - 60 * 1000 || ahoraMs > fin + 60 * 1000
+  const inicioAlmuerzo = turno.horaAlmuerzoInicio
+    ? combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoInicio).getTime()
+    : null
+  const finAlmuerzo = turno.horaAlmuerzoFin
+    ? combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoFin).getTime()
+    : null
+  const enAlmuerzo = inicioAlmuerzo !== null &&
+    finAlmuerzo !== null &&
+    ahoraMs >= inicioAlmuerzo &&
+    ahoraMs < finAlmuerzo
 
   // ⬇️ Esto va primero: si sigue conectado, mándalo así aunque ya pasó el horario
   if (entradaMarcada(empleadoId)) {
+    if (enAlmuerzo) {
+      return { texto: 'En almuerzo', clase: 'morado', accion: 'Desconectar', modo: 'desconectar' }
+    }
     return { texto: 'Conectado', clase: 'verde', accion: 'Desconectar', modo: 'desconectar' }
   }
 
@@ -5252,7 +4953,12 @@ const textoEstadoJornadaAdmin = (empleadoId: string) => {
   const registro = registroDeHoy(empleadoId)
   let inicioEstadoMs: number | null = null
 
-  if (estado.modo === 'desconectar') {
+  if (estado.texto === 'En almuerzo') {
+    const turno = turnoDeHoyDe(empleadoId).value
+    if (turno?.horaAlmuerzoFin) {
+      inicioEstadoMs = combinarFechaHoraCentroamerica(turno.fecha, turno.horaAlmuerzoFin).getTime()
+    }
+  } else if (estado.modo === 'desconectar') {
     const segmentoAbierto = [...(registro?.segmentos ?? [])].reverse().find((segmento) => !segmento.fin)
     const inicio = segmentoAbierto?.inicio ?? registro?.horaEntrada
     if (inicio) inicioEstadoMs = new Date(inicio).getTime()
@@ -5269,18 +4975,25 @@ const textoEstadoJornadaAdmin = (empleadoId: string) => {
 
   if (inicioEstadoMs === null || !Number.isFinite(inicioEstadoMs)) return estado.texto
 
-  const segundos = Math.max(0, Math.floor((ahora.value.getTime() - inicioEstadoMs) / 1000))
+  const cuentaRegresiva = estado.texto === 'En almuerzo'
+  const diferenciaSegundos = cuentaRegresiva
+    ? Math.ceil((inicioEstadoMs - ahora.value.getTime()) / 1000)
+    : Math.floor((ahora.value.getTime() - inicioEstadoMs) / 1000)
+  const segundos = Math.max(0, diferenciaSegundos)
   const horas = String(Math.floor(segundos / 3600)).padStart(2, '0')
   const minutos = String(Math.floor((segundos % 3600) / 60)).padStart(2, '0')
   const segundosRestantes = String(segundos % 60).padStart(2, '0')
-  return `${estado.texto} · ${horas}:${minutos}:${segundosRestantes}`
+  const duracion = `${horas}:${minutos}:${segundosRestantes}`
+  return cuentaRegresiva
+    ? `${estado.texto} · Regresa en ${duracion}`
+    : `${estado.texto} · ${duracion}`
 }
 
 const empleadosOrdenadosConexion = computed(() =>
   [...empleados.value].sort((a, b) => {
     const prioridad = (empleadoId: string) => {
       const estado = estadoJornadaAdmin(empleadoId)
-      if (estado.texto === 'Conectado') return 0
+      if (estado.texto === 'Conectado' || estado.texto === 'En almuerzo') return 0
       return estado.modo === 'bloqueado' ? 2 : 1
     }
 
@@ -5337,17 +5050,6 @@ const mesDeFechaPago = (fecha: string) => {
 const pagosMesSeleccionado = computed(() =>
   pagosCiclosOrdenados.value.filter((pago) => pago.mes === mesCicloPagoSeleccionado.value)
 )
-const totalNominaMesSeleccionado = computed(() =>
-  pagosMesSeleccionado.value.reduce((total, pago) => total + pago.monto, 0)
-)
-const nombreMesCicloPago = computed(() => {
-  if (!mesCicloPagoSeleccionado.value) return 'Selecciona un mes'
-  return new Intl.DateTimeFormat('es-SV', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'America/El_Salvador',
-  }).format(new Date(`${mesCicloPagoSeleccionado.value}-01T12:00:00`))
-})
 const abrirModalCiclosPagados = () => {
   if (!mesCicloPagoSeleccionado.value) {
     mesCicloPagoSeleccionado.value =
@@ -5356,10 +5058,11 @@ const abrirModalCiclosPagados = () => {
   mostrarModalCiclosPagados.value = true
 }
 
-const formatearFechaHoraPago = (fecha: string) =>
+const formatearFechaPago = (fecha: string) =>
   new Intl.DateTimeFormat('es-SV', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
     timeZone: 'America/El_Salvador',
   }).format(new Date(fecha))
 
@@ -5381,68 +5084,6 @@ const formatearDuracion = (horas: number) => {
   if (horasEnteras === 0) return `${minutos} min`
   if (minutos === 0) return `${horasEnteras} h`
   return `${horasEnteras} h ${String(minutos).padStart(2, '0')} min`
-}
-
-const resumenJornadaAdmin = (empleadoId: string) => {
-  const turno = turnoDeHoyDe(empleadoId).value
-  const registro = registroDeHoy(empleadoId)
-  const ultimoRegistro = registrosDe(empleadoId).value[0] ?? null
-  const estado = estadoJornadaAdmin(empleadoId)
-  const horas = registro ? horasDeRegistro(registro, ahora.value) : 0
-  const salario = registro ? montoDeRegistro(registro, ahora.value) : 0
-  const horasUltimo = ultimoRegistro ? horasDeRegistro(ultimoRegistro, ahora.value) : 0
-  const salarioUltimo = ultimoRegistro ? montoDeRegistro(ultimoRegistro, ahora.value) : 0
-  const usaUltimo = !registro && !!ultimoRegistro
-
-  if (!turno || turno.libre) {
-    return {
-      texto: 'Sin turno hoy',
-      detalle: 'No tiene horario asignado.',
-      clase: 'gris',
-    }
-  }
-
-  if (entradaMarcada(empleadoId)) {
-    return {
-      texto: `Conectado desde ${formatearHora(registro?.horaEntrada ?? null)}`,
-      detalle: `Lleva ${formatearDuracion(horas)} · Salario ${formatearMonto(salario)}`,
-      clase: 'verde',
-    }
-  }
-
-  if (salidaMarcada(empleadoId) && turnoSigueVigente(turno, ahora.value)) {
-    return {
-      texto: `Pausado desde ${formatearHora(registro?.horaSalida ?? null)}`,
-      detalle: `Tiempo acumulado ${formatearDuracion(horas)} · Salario ${formatearMonto(salario)}`,
-      clase: 'amarillo',
-    }
-  }
-
-  if (salidaMarcada(empleadoId)) {
-    return {
-      texto: `Cerrado a las ${formatearHora(registro?.horaSalida ?? null)}`,
-      detalle: `Tiempo total ${formatearDuracion(horas)} · Salario ${formatearMonto(salario)}`,
-      clase: 'gris',
-    }
-  }
-
-  if (usaUltimo) {
-    const tarifa = empleados.value.find((e) => e.id === empleadoId)?.pagoPorHora ?? 0
-    return {
-      texto: `Último turno ${formatearFecha(ultimoRegistro?.fecha ?? '')}`,
-      detalle:
-        tarifa > 0
-          ? `Trabajó ${formatearDuracion(horasUltimo)} · Ganó ${formatearMonto(salarioUltimo)}`
-          : `Trabajó ${formatearDuracion(horasUltimo)} · Sin tarifa por hora asignada`,
-      clase: 'gris',
-    }
-  }
-
-  return {
-    texto: estado.texto === 'Pendiente tardío' ? 'Aún no entra' : 'Pendiente de conexión',
-    detalle: `Inicio ${turno.horaInicio} · Salario estimado ${formatearMonto(salario)}`,
-    clase: estado.clase,
-  }
 }
 
 const horasHoyEnVivo = computed(() => {
@@ -5499,73 +5140,15 @@ const montoHoyEnVivo = computed(() => {
   letter-spacing: 0.07em;
 }
 
-.panel-reportes {
-  background: linear-gradient(180deg, #ffffff 0%, #f8fbfe 100%);
-}
-
-.btn-reportes {
-  border: none;
-  background: rgba(18, 58, 102, 0.08);
-  color: #123a66;
-  font-weight: 800;
-  font-size: 0.8rem;
-  padding: 9px 14px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.btn-reportes:hover {
-  background: rgba(18, 58, 102, 0.16);
-}
-
-.reportes-resumen,
-.reportes-modal-resumen {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
 .calendario-admin-card,
 .config-card:has(.calendario-semana-grid) {
   overflow: hidden;
 }
 
-.reporte-resumen-card {
-  background: #f5f9fc;
-  border: 1px solid rgba(10, 31, 56, 0.06);
-  border-radius: 16px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.reporte-resumen-card strong {
-  font-size: 1.35rem;
-  color: #0a1f38;
-}
-
-.reporte-resumen-card span {
-  font-size: 0.78rem;
-  color: #6d829c;
-  font-weight: 700;
-}
-
-.reporte-resumen-card.warning {
-  background: rgba(217, 119, 6, 0.08);
-}
-
-.reporte-resumen-card.warning strong,
 .badge-minutos.warning {
   color: #b45309;
 }
 
-.reporte-resumen-card.calm {
-  background: rgba(18, 58, 102, 0.08);
-}
-
-.reporte-resumen-card.calm strong,
 .badge-minutos.calm {
   color: #123a66;
 }
@@ -5737,6 +5320,11 @@ const montoHoyEnVivo = computed(() => {
   box-shadow: inset 5px 0 #15803d;
 }
 
+.empleado-item.estado-morado {
+  background: rgba(139, 92, 246, 0.2);
+  box-shadow: inset 5px 0 #7c3aed;
+}
+
 .empleado-item.estado-naranja {
   background: rgba(249, 115, 22, 0.24);
   box-shadow: inset 5px 0 #ea580c;
@@ -5817,6 +5405,16 @@ const montoHoyEnVivo = computed(() => {
   background: transparent;
 }
 
+.btn-editar-pago-hora {
+  border: 0;
+  padding: 3px 6px;
+  background: transparent;
+  color: #1769aa;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 .empleado-pago-sufijo {
   color: #6d829c;
   font-size: 0.78rem;
@@ -5841,6 +5439,11 @@ const montoHoyEnVivo = computed(() => {
 .badge-jornada.verde {
   background: rgba(22, 163, 74, 0.14);
   color: #15803d;
+}
+
+.badge-jornada.morado {
+  background: rgba(139, 92, 246, 0.16);
+  color: #6d28d9;
 }
 
 .badge-jornada.rojo {
@@ -6067,6 +5670,14 @@ const montoHoyEnVivo = computed(() => {
 
 .btn-pagar:hover:not(:disabled) {
   filter: brightness(1.08);
+}
+
+.btn-pagar.btn-adelanto {
+  background: #9a5a10;
+}
+
+.btn-pagar.btn-configurar-nomina {
+  background: #536b81;
 }
 
 .btn-pagar:disabled {
@@ -7231,35 +6842,6 @@ const montoHoyEnVivo = computed(() => {
   width: 100%;
 }
 
-.reportes-modal-contenido {
-  width: min(1280px, calc(100vw - 24px));
-  height: min(880px, 90vh);
-  overflow: hidden;
-  background: linear-gradient(180deg, #ffffff 0%, #f7fafc 100%);
-  padding: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.modal-reportes {
-  --width: min(1280px, calc(100vw - 24px));
-  --height: min(880px, 90vh);
-  --min-height: 0;
-  --border-radius: 22px;
-  --backdrop-opacity: 0.42;
-}
-
-.modal-reportes::part(content) {
-  height: min(880px, 90vh);
-  min-height: 0;
-  display: flex;
-}
-
-.modal-reportes .modal-contenido {
-  width: 100%;
-}
-
 .modal-ciclos-pagados {
   --width: min(900px, calc(100vw - 24px));
   --height: auto;
@@ -7277,10 +6859,12 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .ciclos-pagados-contenido {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 14px;
   width: 100%;
+  min-width: 0;
   max-height: 88vh;
   padding: 22px;
   overflow: hidden;
@@ -7314,6 +6898,7 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .ciclos-pagados-resumen input {
+  box-sizing: border-box;
   min-height: 36px;
   max-width: 180px;
   padding: 5px 8px;
@@ -7321,7 +6906,18 @@ const montoHoyEnVivo = computed(() => {
   border-radius: 9px;
   background: #ffffff;
   color: #173b5f;
+  color-scheme: light;
+  appearance: auto;
   font: inherit;
+}
+
+.ciclos-pagados-resumen input[type='month']::-webkit-calendar-picker-indicator {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin-left: 8px;
+  opacity: 1;
+  cursor: pointer;
 }
 
 .ciclos-pagados-resumen article strong {
@@ -7331,12 +6927,15 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .ciclos-pagados-tabla-contenedor {
+  flex: 1 1 auto;
   width: 100%;
+  min-width: 0;
+  min-height: 0;
   max-height: 65vh;
-}
-
-.ciclos-pagados-tabla th:first-child {
-  width: auto;
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
 }
 
 .ciclos-pagados-tabla th,
@@ -7345,233 +6944,25 @@ const montoHoyEnVivo = computed(() => {
 }
 
 .ciclos-pagados-tabla {
-  min-width: 620px;
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.ciclo-pago-fecha {
+  min-width: 0;
+  color: #173b5f;
+  font-size: 0.76rem;
+}
+
+.ciclo-pago-nombre {
+  overflow-wrap: anywhere;
 }
 
 .ciclo-pago-monto {
   color: #15803d;
   font-weight: 800;
   white-space: nowrap;
-}
-
-.reportes-modal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-  gap: 12px;
-}
-
-.reporte-fecha-boton {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 12px;
-  border: 1px solid #d9e3ec;
-  border-radius: 10px;
-  background: #ffffff;
-  color: #315f8d;
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.reporte-fecha-control {
-  position: relative;
-  display: inline-flex;
-  flex: 0 0 auto;
-}
-
-.reporte-fecha-control .reporte-fecha-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.reporte-fecha-boton ion-icon,
-.reporte-fecha-boton span {
-  pointer-events: none;
-}
-
-.reporte-fecha-boton ion-icon {
-  font-size: 1rem;
-}
-
-.reporte-fecha-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.reporte-panel {
-  border: 1px solid rgba(10, 31, 56, 0.08);
-  border-radius: 16px;
-  background: #ffffff;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  gap: 10px;
-}
-
-.reporte-panel-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-}
-
-.reporte-panel-header strong {
-  color: #0a1f38;
-}
-
-.eventos-filtro-nombre {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: min(100%, 250px);
-  min-height: 34px;
-  margin-top: 8px;
-  padding: 0 9px;
-  border: 1px solid #d9e3ec;
-  border-radius: 9px;
-  background: #ffffff;
-  color: #71859a;
-}
-
-.eventos-filtro-nombre ion-icon {
-  flex: 0 0 auto;
-  font-size: 0.9rem;
-}
-
-.eventos-filtro-nombre input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: #173b5f;
-  font: inherit;
-  font-size: 0.72rem;
-}
-
-.eventos-filtro-nombre button {
-  display: grid;
-  flex: 0 0 22px;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: #edf3f9;
-  color: #315f8d;
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.eventos-filtros-tipo {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.eventos-filtros-tipo button {
-  min-height: 28px;
-  padding: 4px 9px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font: inherit;
-  font-size: 0.67rem;
-  font-weight: 800;
-  cursor: pointer;
-  opacity: 0.78;
-  transition: opacity 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
-}
-
-.eventos-filtros-tipo button:hover {
-  opacity: 1;
-}
-
-.eventos-filtros-tipo button.activo {
-  opacity: 1;
-  box-shadow: 0 0 0 2px #ffffff, 0 0 0 3px currentColor;
-}
-
-.reporte-evento-agregar,
-.reporte-evento-editar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 8px 13px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  font: inherit;
-  font-size: 0.76rem;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
-}
-
-.reporte-evento-agregar {
-  margin-top: 12px;
-  background: linear-gradient(135deg, #123a66, #1d5688);
-  color: #ffffff;
-  box-shadow: 0 5px 13px rgba(18, 58, 102, 0.2);
-}
-
-.reporte-evento-agregar ion-icon {
-  font-size: 17px;
-}
-
-.reporte-evento-editar {
-  min-height: 34px;
-  padding: 6px 10px;
-  border-color: #d7e3ed;
-  background: #f5f9fc;
-  color: #18476f;
-  font-size: 0.73rem;
-  white-space: nowrap;
-}
-
-.reporte-evento-editar ion-icon {
-  font-size: 15px;
-}
-
-.reporte-evento-agregar:hover,
-.reporte-evento-editar:hover {
-  transform: translateY(-1px);
-}
-
-.reporte-evento-agregar:hover {
-  box-shadow: 0 7px 16px rgba(18, 58, 102, 0.25);
-}
-
-.reporte-evento-editar:hover {
-  border-color: #a9bfd2;
-  background: #eaf2f8;
-}
-
-.reporte-evento-agregar:focus-visible,
-.reporte-evento-editar:focus-visible {
-  outline: 3px solid rgba(59, 130, 196, 0.32);
-  outline-offset: 2px;
 }
 
 .evento-edicion-campos {
@@ -7806,142 +7197,7 @@ const montoHoyEnVivo = computed(() => {
   background: #fbfcfe;
 }
 
-.reporte-tabla tbody tr.fila-evento-tarde {
-  color: #ffffff;
-}
-
-.reporte-tabla tbody tr.fila-evento-tarde > * {
-  border: 0;
-  background: #dc2626;
-  color: #ffffff;
-}
-
-.reporte-tabla tbody tr.fila-evento-tarde > :first-child {
-  border-radius: 10px 0 0 10px;
-}
-
-.reporte-tabla tbody tr.fila-evento-tarde > :last-child {
-  border-radius: 0 10px 10px 0;
-}
-
-.reporte-tabla tbody tr.fila-evento-tarde .reporte-evento-tipo {
-  background: #991b1b;
-  color: #ffffff;
-}
-
-.reporte-tabla tbody tr.fila-evento-tarde .reporte-tabla-mensaje,
-.reporte-tabla tbody tr.fila-evento-tarde .reporte-tabla-horas,
-.reporte-tabla tbody tr.fila-evento-tarde .reporte-empleado {
-  color: #ffffff;
-}
-
-.reporte-tabla tbody tr.fila-evento-pausa {
-  background: rgba(249, 115, 22, 0.22);
-}
-
-.reporte-tabla tbody tr.fila-evento-almuerzo {
-  background: #f5f3ff;
-}
-
-.reporte-tabla tbody tr.fila-evento-reanudacion {
-  background: rgba(22, 163, 74, 0.2);
-}
-
-.reporte-tabla tbody tr.fila-evento-salida {
-  background: rgba(148, 163, 184, 0.24);
-}
-
-.reporte-empleado {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.reporte-empleado .empleado-avatar {
-  flex: 0 0 auto;
-}
-
-.reporte-tabla-detalle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 8px;
-  color: #526b83;
-  font-size: 0.72rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.reporte-tabla-metricas {
-  color: #173b5f;
-  font-weight: 750;
-}
-
-.reporte-tabla .badge-minutos {
-  padding: 3px 7px;
-  font-size: 0.65rem;
-}
-
-.reporte-tabla .badge-minutos.calm {
-  background: rgba(18, 58, 102, 0.08);
-}
-
-.reporte-tabla-horas {
-  color: #60768d;
-  white-space: nowrap;
-}
-
-.reporte-tabla-tramos {
-  flex: 0 0 100%;
-  color: #78899b;
-  font-size: 0.67rem;
-}
-
-.reporte-tabla-tramos > span + span::before {
-  content: ' · ';
-  color: #a4b1be;
-}
-
-.reporte-evento-tipo {
-  flex: 0 0 auto;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: #edf3f9;
-  color: #315f8d;
-  font-size: 0.65rem;
-  font-weight: 800;
-}
-
-.reporte-evento-tipo.tardanza {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.reporte-evento-tipo.pausa {
-  background: #fef3c7;
-  color: #a16207;
-}
-
-.reporte-evento-tipo.almuerzo {
-  background: #ede9fe;
-  color: #6d28d9;
-}
-
-.reporte-evento-tipo.reanudacion {
-  background: #dcfce7;
-  color: #15803d;
-}
-
-.reporte-tabla-mensaje {
-  flex: 1 1 100%;
-  color: #173b5f;
-}
-
 @media (max-width: 520px) {
-  .reporte-panel {
-    padding: 10px;
-  }
 
   .evento-edicion-campos {
     grid-template-columns: minmax(0, 1fr);
@@ -7966,10 +7222,6 @@ const montoHoyEnVivo = computed(() => {
 
   .reporte-tabla tbody th {
     font-size: 0.72rem;
-  }
-
-  .reporte-tabla-detalle {
-    font-size: 0.68rem;
   }
 }
 
@@ -8627,32 +7879,6 @@ const montoHoyEnVivo = computed(() => {
     grid-template-columns: 1fr;
   }
 
-  .reportes-resumen,
-  .reportes-modal-resumen,
-  .reportes-modal-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .reportes-modal-contenido {
-    width: calc(100vw - 16px);
-    height: calc(100vh - 16px);
-    padding: 14px;
-    overflow: auto;
-  }
-
-  .modal-reportes {
-    --width: calc(100vw - 16px);
-    --height: calc(100vh - 16px);
-  }
-
-  .modal-reportes::part(content) {
-    height: calc(100vh - 16px);
-  }
-
-  .reportes-modal-grid {
-    grid-template-rows: repeat(2, minmax(240px, 1fr));
-  }
-
   .ciclos-pagados-contenido {
     padding: 14px;
   }
@@ -8822,28 +8048,6 @@ const montoHoyEnVivo = computed(() => {
     white-space: nowrap;
   }
 
-  .reportes-resumen,
-  .reportes-modal-resumen {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .reporte-resumen-card {
-    padding: 10px 8px;
-    border-radius: 12px;
-    min-width: 0;
-  }
-
-  .reporte-resumen-card strong {
-    font-size: 1rem;
-    line-height: 1;
-  }
-
-  .reporte-resumen-card span {
-    font-size: 0.62rem;
-    line-height: 1.15;
-  }
-
   .calendario-admin-grid,
   .calendario-semana-grid {
     display: flex;
@@ -8980,5 +8184,63 @@ const montoHoyEnVivo = computed(() => {
   .editar-turno-botones-derecha ion-button {
     flex: 1;
   }
+}
+
+@media (max-width: 560px) {
+  .modal-ciclos-pagados {
+    --width: min(460px, calc(100vw - 16px));
+    --height: auto;
+    --min-height: 0;
+    --max-height: calc(100vh - 16px);
+    --max-height: calc(100dvh - 16px);
+  }
+
+  .modal-ciclos-pagados::part(content) {
+    width: 100%;
+    min-height: 0;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow: hidden;
+  }
+
+  .ciclos-pagados-contenido {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .ciclos-pagados-resumen {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .ciclos-pagados-tabla-contenedor {
+    min-width: 0;
+    min-height: 0;
+    max-height: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
+
+.ciclos-pagados-tabla th:nth-child(1),
+.ciclos-pagados-tabla td:nth-child(1) {
+  width: 28%;
+}
+
+.ciclos-pagados-tabla th:nth-child(2),
+.ciclos-pagados-tabla td:nth-child(2) {
+  width: 40%;
+}
+
+.ciclos-pagados-tabla th:nth-child(3),
+.ciclos-pagados-tabla td:nth-child(3) {
+  width: 32%;
+  text-align: right;
 }
 </style>

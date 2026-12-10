@@ -9,6 +9,10 @@ const {
   actualizarPeriodoPago,
   eliminarTurnoPorId,
 } = require("../querys/horarios.query");
+const {
+  guardarProgramacionPago,
+  registrarPagoNomina,
+} = require("../querys/nomina.query");
 const { AppError } = require("../utils/errors");
 
 const manejarError = (res, error) => {
@@ -157,6 +161,27 @@ const guardarPeriodoPago = async (req, res) => {
   }
 };
 
+const guardarProgramacionPagoHandler = async (req, res) => {
+  try {
+    const programacionPago = await guardarProgramacionPago(req.body);
+    res.status(200).json(programacionPago);
+  } catch (error) {
+    manejarError(res, error);
+  }
+};
+
+const registrarPagoNominaHandler = async (req, res) => {
+  try {
+    const resultado = await registrarPagoNomina({
+      ...req.body,
+      usuario: req.body?.usuario || req.headers["x-user-name"],
+    });
+    res.status(201).json(resultado);
+  } catch (error) {
+    manejarError(res, error);
+  }
+};
+
 module.exports = {
   obtenerEstadoHorarios,
   guardarRegistros,
@@ -166,4 +191,6 @@ module.exports = {
   guardarNotificaciones,
   guardarPagoPorHora,
   guardarPeriodoPago,
+  guardarProgramacionPago: guardarProgramacionPagoHandler,
+  registrarPagoNomina: registrarPagoNominaHandler,
 };

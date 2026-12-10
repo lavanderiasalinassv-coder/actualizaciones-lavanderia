@@ -1,6 +1,7 @@
 const { randomUUID } = require("crypto");
 const { pool } = require("../database/MySQLConexion");
 const { AppError } = require("../utils/errors");
+const { obtenerProgramacionPago } = require("./nomina.query");
 
 /* ───────────────── Helpers de mapeo ───────────────── */
 
@@ -29,6 +30,7 @@ const mapRegistro = (row) => ({
     : null,
   horaSalida: row.hora_salida ? new Date(row.hora_salida).toISOString() : null,
   pagado: !!row.pagado,
+  horasPagadas: Number(row.horas_pagadas ?? 0),
   horasAjustadas:
     row.horas_ajustadas === null || row.horas_ajustadas === undefined
       ? undefined
@@ -57,6 +59,8 @@ const mapPago = (row) => ({
   monto: Number(row.monto),
   horas: Number(row.horas),
   registrosIds: parsearJSON(row.registros_ids, []),
+  fechasPagadas: parsearJSON(row.fechas_pagadas, []),
+  tipo: row.tipo ?? "nomina",
 });
 
 const mapNotificacion = (row) => ({
@@ -110,6 +114,7 @@ const obtenerEstado = async () => {
       const [configRows] = await conexion.query(
         "SELECT periodo_pago FROM horarios_config WHERE id = 1",
       );
+      const programacionPago = await obtenerProgramacionPago(conexion);
 
       const pagoPorHora = {};
       pagoPorHoraRows.forEach((row) => {
@@ -122,6 +127,7 @@ const obtenerEstado = async () => {
         pagos: pagos.map(mapPago),
         notificaciones: notificaciones.map(mapNotificacion),
         pagoPorHora,
+        programacionPago,
         periodoPago: configRows[0]?.periodo_pago ?? "semanal",
       };
     } catch (error) {
@@ -231,20 +237,51 @@ const reemplazarRegistros = async (registros) => {
   const conexion = await pool.getConnection();
   try {
     await conexion.beginTransaction();
+    const [registrosExistentes] = await conexion.query(
+      "SELECT * FROM horarios_registros FOR UPDATE",
+    );
+    const estadoPagosExistente = new Map(
+      registrosExistentes.map((registro) => [registro.id, registro]),
+    );
+    const idsEnviados = new Set(registros.map((registro) => registro.id));
+    const registrosProtegidos = registrosExistentes
+      .filter((registro) =>
+        !idsEnviados.has(registro.id) &&
+        (registro.pagado || Number(registro.horas_pagadas) > 0),
+      )
+      .map((registro) => ({
+        id: registro.id,
+        empleadoId: registro.empleado_id,
+        fecha: soloFecha(registro.fecha),
+        horaEntrada: registro.hora_entrada,
+        horaSalida: registro.hora_salida,
+        pagado: !!registro.pagado,
+        horasPagadas: Number(registro.horas_pagadas ?? 0),
+        horasAjustadas: registro.horas_ajustadas == null
+          ? undefined
+          : Number(registro.horas_ajustadas),
+        salidaAutomatica: !!registro.salida_automatica,
+        segmentos: parsearJSON(registro.segmentos, []),
+      }));
+    const registrosAguardar = [...registros, ...registrosProtegidos];
     await conexion.query("DELETE FROM horarios_registros");
 
     await insertarEnLotes(
       conexion,
       `INSERT INTO horarios_registros
-        (id, empleado_id, fecha, hora_entrada, hora_salida, pagado, horas_ajustadas, salida_automatica, segmentos)
+        (id, empleado_id, fecha, hora_entrada, hora_salida, pagado, horas_pagadas, horas_ajustadas, salida_automatica, segmentos)
        VALUES ?`,
-      registros.map((r) => [
+      registrosAguardar.map((r) => [
         r.id ?? randomUUID(),
         r.empleadoId,
         r.fecha,
         r.horaEntrada ? new Date(r.horaEntrada) : null,
         r.horaSalida ? new Date(r.horaSalida) : null,
-        r.pagado ? 1 : 0,
+        r.pagado || estadoPagosExistente.get(r.id)?.pagado ? 1 : 0,
+        Math.max(
+          Number(r.horasPagadas) || 0,
+          Number(estadoPagosExistente.get(r.id)?.horas_pagadas) || 0,
+        ),
         typeof r.horasAjustadas === "number" &&
         Number.isFinite(r.horasAjustadas)
           ? Math.max(0, r.horasAjustadas)
@@ -314,12 +351,20 @@ const reemplazarPagos = async (pagos) => {
   const conexion = await pool.getConnection();
   try {
     await conexion.beginTransaction();
-    await conexion.query("DELETE FROM horarios_pagos");
+    const [nominaRows] = await conexion.query(
+      "SELECT id FROM horarios_pagos WHERE movimiento_id IS NOT NULL FOR UPDATE",
+    );
+    const pagosNominaIds = new Set(nominaRows.map((row) => row.id));
+    await conexion.query(
+      "DELETE FROM horarios_pagos WHERE movimiento_id IS NULL",
+    );
 
     for (const p of pagos) {
+      if (p.id && pagosNominaIds.has(p.id)) continue;
       await conexion.query(
-        `INSERT INTO horarios_pagos (id, empleado_id, fecha, monto, horas, registros_ids)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO horarios_pagos
+          (id, empleado_id, fecha, monto, horas, registros_ids, fechas_pagadas, tipo)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           p.id ?? randomUUID(),
           p.empleadoId,
@@ -327,6 +372,8 @@ const reemplazarPagos = async (pagos) => {
           p.monto,
           p.horas,
           JSON.stringify(p.registrosIds ?? []),
+          JSON.stringify(p.fechasPagadas ?? []),
+          p.tipo === "adelanto" ? "adelanto" : "nomina",
         ],
       );
     }

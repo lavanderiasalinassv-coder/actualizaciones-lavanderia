@@ -20,6 +20,16 @@ export interface TareaPendienteOrden {
   asignadaA: string
 }
 
+export interface TareaOrden {
+  id: string
+  titulo: string
+  descripcion: string
+  emoji: string
+  asignadaAId: string
+  asignadaA: string
+  completada: boolean
+}
+
 export interface OrdenItem {
   id: string
   nombre: string
@@ -575,6 +585,14 @@ const ventaDelDiaTurnoActual = computed(() =>
     return reemplazarOrden(ordenActualizada)
   }
 
+  const obtenerTareasOrden = async (id: string) => {
+    const respuesta = await api(`/ordenes/${id}/tareas`) as { tareas?: unknown }
+    if (!respuesta || !Array.isArray(respuesta.tareas)) {
+      throw new Error('El servidor devolvió una lista inválida de tareas de la orden.')
+    }
+    return respuesta.tareas as TareaOrden[]
+  }
+
   const consultarTareasPendientesOrden = async (id: string) => {
     const respuesta = await api(`/ordenes/${id}/tareas-pendientes`, {
       method: 'POST',
@@ -699,6 +717,7 @@ const ventaDelDiaTurnoActual = computed(() =>
     actualizarOrden,
     registrarMovimiento,
     asignarTareasAOrden,
+    obtenerTareasOrden,
     consultarTareasPendientesOrden,
     cambiarEstado,
     marcarPago,

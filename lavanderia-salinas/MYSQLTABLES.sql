@@ -18,7 +18,7 @@ CREATE TABLE `apariencia_config` (
 ) ENGINE=InnoDB DEFAULT CHARSET=latin1;
 
 INSERT INTO `apariencia_config` (`id`, `app_shell_color`, `app_shell_header_color`, `app_shell_imagen`, `principal_access_order`, `principal_panels_swapped`, `login_color`, `login_imagen`, `login_layout`, `login_theme`, `sali_assistant_position`, `orb_color_uno`, `orb_color_dos`, `font_family`, `actualizado_en`)
-VALUES (1,'#ffffff','#072346','','["/tabs/home","/tabs/ordenes","/tabs/reportes","/tabs/calendario","/tabs/clientes","/tabs/productos","/tabs/inventario","/tabs/promociones","/tabs/facturas","/tabs/equipo","/tabs/horarios","/tabs/configuracion"]',0,'#0a1f38','','classic','nocturne','right','#a9d8ee','#123a66','system','2026-09-18 20:21:51');
+VALUES (1,'#ffffff','#072346','','["/tabs/home","/tabs/ordenes","/tabs/tareas","/tabs/reportes","/tabs/calendario","/tabs/clientes","/tabs/productos","/tabs/inventario","/tabs/promociones","/tabs/facturas","/tabs/equipo","/tabs/horarios","/tabs/configuracion"]',0,'#0a1f38','','classic','nocturne','right','#a9d8ee','#123a66','system','2026-09-18 20:21:51');
 
 CREATE TABLE `catalogo_categorias` (
   `id` varchar(36) NOT NULL,
@@ -232,15 +232,31 @@ CREATE TABLE `horarios_pago_por_hora` (
   PRIMARY KEY (`empleado_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE `horarios_programacion_pago` (
+  `empleado_id` varchar(36) NOT NULL,
+  `frecuencia` enum('semanal','quincenal','mensual') NOT NULL,
+  `dia_semana` tinyint unsigned DEFAULT NULL,
+  `dia_mes` tinyint unsigned DEFAULT NULL,
+  PRIMARY KEY (`empleado_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE `horarios_pagos` (
   `id` varchar(36) NOT NULL,
   `empleado_id` varchar(36) NOT NULL,
   `fecha` datetime NOT NULL,
   `monto` decimal(10,2) NOT NULL DEFAULT '0.00',
-  `horas` decimal(10,2) NOT NULL DEFAULT '0.00',
+  `horas` decimal(10,4) NOT NULL DEFAULT '0.0000',
   `registros_ids` json DEFAULT NULL,
+  `fechas_pagadas` json DEFAULT NULL,
+  `tipo` enum('nomina','adelanto') NOT NULL DEFAULT 'nomina',
+  `movimiento_id` varchar(36) DEFAULT NULL,
+  `solicitud_id` varchar(36) DEFAULT NULL,
+  `periodo_clave` date DEFAULT NULL,
+  `saldo_pendiente` decimal(12,2) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_horarios_pagos_empleado` (`empleado_id`)
+  KEY `idx_horarios_pagos_empleado` (`empleado_id`),
+  UNIQUE KEY `uq_horarios_pagos_solicitud` (`solicitud_id`),
+  UNIQUE KEY `uq_horarios_pagos_periodo` (`empleado_id`,`tipo`,`periodo_clave`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `horarios_registros` (
@@ -250,6 +266,7 @@ CREATE TABLE `horarios_registros` (
   `hora_entrada` datetime DEFAULT NULL,
   `hora_salida` datetime DEFAULT NULL,
   `pagado` tinyint(1) NOT NULL DEFAULT '0',
+  `horas_pagadas` decimal(10,6) NOT NULL DEFAULT '0.000000',
   `horas_ajustadas` decimal(6,2) DEFAULT NULL,
   `salida_automatica` tinyint(1) NOT NULL DEFAULT '0',
   `segmentos` json DEFAULT NULL,

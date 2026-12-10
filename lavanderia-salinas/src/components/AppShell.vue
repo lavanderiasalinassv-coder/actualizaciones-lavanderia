@@ -1751,7 +1751,6 @@ import NieveNavidena from '@/components/NieveNavidena.vue'
 import TematicaAmbiente from '@/components/TematicaAmbiente.vue'
 import { useTematicas, type ConfiguracionesTematicas } from '@/composables/useTematicas'
 import { obtenerImagenTematica } from '@/data/imagenesTematicas'
-import { jsPDF } from 'jspdf'
 const OrdenesPage = defineAsyncComponent(() => import('@/views/OrdenesPage.vue'))
 const { validarSesion } = useSesion()
 const mensajeErrorActualizacion = ref('')
@@ -2321,6 +2320,10 @@ const observarSolicitudesVista = () => {
   if (typeof window === 'undefined' || fetchOriginal) return
   fetchOriginal = window.fetch.bind(window)
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input)
+    const esCargaCatalogoHome = /\/catalogo\/(categorias|items)(?:\?|$)/.test(url)
+    if (!esCargaCatalogoHome) return fetchOriginal!(input, init)
+
     solicitudesPendientes += 1
     try {
       return await fetchOriginal!(input, init)
@@ -2820,13 +2823,14 @@ const descargarReporteCierre = async (cierre: any) => {
     })
     const datos = await respuesta.json().catch(() => null)
     if (!respuesta.ok) throw new Error(datos?.error || 'No se pudo cargar el cierre para generar el PDF.')
-    generarReporteCierrePdf(datos)
+    await generarReporteCierrePdf(datos)
   } catch (error) {
     window.alert(error instanceof Error ? error.message : 'No se pudo descargar el reporte del cierre.')
   }
 }
 
-const generarReporteCierrePdf = (cierre: any) => {
+const generarReporteCierrePdf = async (cierre: any) => {
+  const { jsPDF } = await import('jspdf')
   const pdf = new jsPDF({ unit: 'mm', format: 'letter' })
   const ancho = pdf.internal.pageSize.getWidth()
   const alto = pdf.internal.pageSize.getHeight()
