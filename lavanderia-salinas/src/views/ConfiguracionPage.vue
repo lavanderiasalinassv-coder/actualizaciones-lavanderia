@@ -131,24 +131,38 @@
         Powered by <strong>Bryan_Systems</strong>
       </div>
 
-      <ion-modal :is-open="modalPublicacionAbierto" :backdrop-dismiss="!publicando" @didDismiss="modalPublicacionAbierto = false">
+      <ion-modal :is-open="modalPublicacionAbierto" class="modal-publicacion-pro" :backdrop-dismiss="!publicando" @didPresent="notificarModalPublicacion(true)" @didDismiss="cerrarModalPublicacion">
         <div class="publicacion-modal">
           <div class="publicacion-modal-header">
-            <div>
+            <div class="publicacion-titulo-grupo">
+              <div class="publicacion-icono" aria-hidden="true">🚀</div>
+              <div>
               <p class="configuracion-eyebrow">Herramientas de desarrollador</p>
               <h3>Actualización</h3>
+              </div>
             </div>
             <button class="publicacion-cerrar" type="button" aria-label="Cerrar" :disabled="publicando" @click="modalPublicacionAbierto = false">×</button>
           </div>
-          <p v-if="estadoPublicacion === 'lista'">Versión local: <strong>{{ versionLocal }}</strong>. {{ versionYaPublicada ? 'Esta versión ya está publicada.' : 'La versión todavía no está publicada.' }}</p>
-          <p v-else-if="mensajePublicacion && !publicando">{{ mensajePublicacion }}</p>
-          <p v-else>Comprueba la versión o inicia su compilación y publicación en GitHub.</p>
+          <p v-if="estadoPublicacion === 'lista'" class="publicacion-descripcion">Versión local: <strong>{{ versionLocal }}</strong>. {{ versionYaPublicada ? 'Esta versión ya está publicada.' : 'La versión todavía no está publicada.' }}</p>
+          <p v-else-if="mensajePublicacion && !publicando" class="publicacion-descripcion">{{ mensajePublicacion }}</p>
+          <p v-else class="publicacion-descripcion">Comprueba la versión o inicia su compilación y publicación en GitHub.</p>
 
-          <div v-if="publicando || estadoPublicacion === 'exito'" class="publicacion-progreso" role="status" aria-live="polite">
-            <div class="publicacion-progreso-etiqueta"><span>{{ textoProgreso }}</span><strong>{{ porcentajeProgreso }}%</strong></div>
+          <div v-if="publicando || estadoPublicacion === 'exito' || (estadoPublicacion === 'error' && consolaPublicacion.length > 0)" class="publicacion-progreso" role="status" aria-live="polite">
+            <div class="publicacion-progreso-etiqueta"><span><i class="publicacion-punto-estado" />{{ textoProgreso }}</span><strong>{{ porcentajeProgreso }}%</strong></div>
             <div class="publicacion-barra"><span :style="{ width: `${porcentajeProgreso}%` }" /></div>
-            <div class="publicacion-consola" aria-label="Salida del proceso de publicación">
-              <p v-for="(linea, indice) in consolaPublicacion" :key="indice">{{ linea }}</p>
+            <div class="publicacion-terminal">
+              <div class="publicacion-terminal-cabecera"><span class="publicacion-terminal-luces"><i /><i /><i /></span><span>CONSOLA DE PUBLICACIÓN</span><span class="publicacion-terminal-en-vivo">{{ publicando ? 'EN VIVO' : 'FINALIZADO' }}</span></div>
+              <div class="publicacion-console-layout">
+                <div class="publicacion-consola" aria-label="Salida del proceso de publicación" aria-live="polite">
+                  <p v-for="(linea, indice) in consolaPublicacion" :key="indice"><span class="publicacion-terminal-prompt">&gt;</span>{{ linea }}</p>
+                </div>
+                <div class="publicacion-mascota" :class="{ 'publicacion-mascota-finalizada': !publicando }" aria-hidden="true">
+                  <span class="publicacion-mascota-destello">✦</span>
+                  <span class="publicacion-mascota-personaje">🧑‍🔧</span>
+                  <span class="publicacion-mascota-sombra" />
+                  <small>{{ publicando ? '¡Vamos!' : '¡Listo!' }}</small>
+                </div>
+              </div>
             </div>
           </div>
           <p v-if="estadoPublicacion === 'error'" class="publicacion-error">{{ mensajePublicacion }}</p>
@@ -270,6 +284,15 @@ const abrirModalPublicacion = () => {
   consolaPublicacion.value = []
 }
 
+const notificarModalPublicacion = (abierto: boolean) => {
+  window.dispatchEvent(new CustomEvent('modal-publicacion-actualizacion', { detail: { abierto } }))
+}
+
+const cerrarModalPublicacion = () => {
+  modalPublicacionAbierto.value = false
+  notificarModalPublicacion(false)
+}
+
 const comprobarVersion = async () => {
   if (!electronAPI?.comprobarVersionPublicacion) return
   comprobando.value = true
@@ -351,6 +374,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  notificarModalPublicacion(false)
   quitarListenerProgreso?.()
 })
 </script>
@@ -376,26 +400,62 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .actualizacion-trigger:hover { background: #dbeafe; }
+.modal-publicacion-pro { --width: min(560px, calc(100vw - 28px)); --height: auto; }
+.modal-publicacion-pro::part(content) { overflow: hidden; border-radius: 26px; background: transparent; box-shadow: 0 28px 90px rgba(15, 23, 42, .3); animation: publicacion-entrada .42s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes publicacion-entrada { from { opacity: 0; transform: translateY(22px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .publicacion-modal {
   display: grid;
-  gap: 14px;
-  padding: 24px;
-  border-radius: 20px;
-  background: #fff;
+  gap: 18px;
+  padding: 26px;
+  border-radius: 26px;
+  background: radial-gradient(ellipse at 100% 0%, rgba(56, 189, 248, .12), transparent 42%), #fff;
 }
 .publicacion-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.publicacion-modal h3 { margin: 4px 0; color: #172554; font-size: 1.15rem; font-weight: 800; }
-.publicacion-modal > p { margin: 0; color: #475569; line-height: 1.5; }
-.publicacion-cerrar { width: 32px; height: 32px; border: 0; border-radius: 9px; background: #f1f5f9; color: #334155; font-size: 1.4rem; cursor: pointer; }
+.publicacion-titulo-grupo { display: flex; align-items: center; gap: 14px; }
+.publicacion-icono { display: grid; width: 52px; height: 52px; flex: 0 0 52px; place-items: center; border: 1px solid rgba(37, 99, 235, .14); border-radius: 17px; background: linear-gradient(145deg, #eff6ff, #e0f2fe); box-shadow: 0 8px 20px rgba(37, 99, 235, .12); font-size: 1.5rem; animation: publicacion-flotar 3s ease-in-out infinite; }
+@keyframes publicacion-flotar { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-4px) rotate(3deg); } }
+.publicacion-modal h3 { margin: 4px 0; color: #172554; font-size: 1.35rem; font-weight: 850; letter-spacing: -.025em; }
+.publicacion-descripcion { margin: 0; padding: 13px 15px; border: 1px solid #e8eef6; border-radius: 14px; background: rgba(248, 250, 252, .82); color: #475569; line-height: 1.55; }
+.publicacion-descripcion strong { color: #123a66; }
+.publicacion-cerrar { width: 36px; height: 36px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; color: #334155; font-size: 1.4rem; cursor: pointer; transition: transform .2s, background .2s; }
+.publicacion-cerrar:hover:not(:disabled) { transform: rotate(90deg); background: #eaf2fb; }
 .publicacion-cerrar:disabled { opacity: 0.5; cursor: default; }
-.publicacion-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
-.publicacion-progreso { display: grid; gap: 8px; min-width: 0; }
-.publicacion-progreso-etiqueta { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #334155; font-size: 0.82rem; }
-.publicacion-barra { height: 9px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
-.publicacion-barra span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #2563eb, #38bdf8); transition: width 250ms ease; }
-.publicacion-consola { max-height: 150px; overflow: auto; padding: 10px 12px; border-radius: 10px; background: #0f172a; color: #cbd5e1; font: 0.72rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
-.publicacion-consola p { margin: 0; overflow-wrap: anywhere; }
+.publicacion-acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding-top: 2px; }
+.publicacion-progreso { display: grid; gap: 11px; min-width: 0; animation: publicacion-revelar .35s ease both; }
+@keyframes publicacion-revelar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.publicacion-progreso-etiqueta { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #334155; font-size: 0.83rem; }
+.publicacion-progreso-etiqueta > span { display: flex; align-items: center; gap: 9px; }
+.publicacion-progreso-etiqueta strong { color: #123a66; font-variant-numeric: tabular-nums; font-size: .95rem; }
+.publicacion-punto-estado { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34, 197, 94, .12); animation: publicacion-pulso 1.6s ease-in-out infinite; }
+@keyframes publicacion-pulso { 50% { box-shadow: 0 0 0 7px rgba(34, 197, 94, 0); } }
+.publicacion-barra { height: 10px; overflow: hidden; border-radius: 999px; background: #e8eef6; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .08); }
+.publicacion-barra span { position: relative; display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #2563eb, #38bdf8, #60a5fa); background-size: 200% 100%; box-shadow: 0 1px 8px rgba(37, 99, 235, .28); transition: width 400ms cubic-bezier(.2,.8,.2,1); animation: publicacion-brillo 2s linear infinite; }
+@keyframes publicacion-brillo { to { background-position: 200% 0; } }
+.publicacion-terminal { overflow: hidden; border: 1px solid #26364f; border-radius: 15px; background: #0b1220; box-shadow: 0 12px 30px rgba(15, 23, 42, .16); }
+.publicacion-terminal-cabecera { display: flex; min-height: 36px; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid rgba(148, 163, 184, .14); background: linear-gradient(180deg, #172338, #111b2c); color: #94a3b8; font: 700 .62rem/1 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .09em; }
+.publicacion-terminal-luces { display: flex; gap: 5px; }
+.publicacion-terminal-luces i { width: 7px; height: 7px; border-radius: 50%; background: #fb7185; }
+.publicacion-terminal-luces i:nth-child(2) { background: #fbbf24; }
+.publicacion-terminal-luces i:nth-child(3) { background: #34d399; }
+.publicacion-terminal-en-vivo { margin-left: auto; color: #4ade80; font-size: .55rem; }
+.publicacion-console-layout { display: flex; min-width: 0; align-items: stretch; }
+.publicacion-consola { display: grid; flex: 1 1 auto; align-content: start; gap: 2px; max-height: 164px; min-height: 92px; min-width: 0; overflow: auto; padding: 12px 14px; color: #cbd5e1; font: 0.72rem/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; scrollbar-color: #475569 transparent; scrollbar-width: thin; }
+.publicacion-consola p { display: flex; gap: 9px; margin: 0; overflow-wrap: anywhere; animation: publicacion-linea .22s ease both; }
+@keyframes publicacion-linea { from { opacity: 0; transform: translateX(5px); } to { opacity: 1; transform: translateX(0); } }
+.publicacion-terminal-prompt { flex: 0 0 auto; color: #38bdf8; font-weight: 900; }
+.publicacion-mascota { position: relative; display: flex; flex: 0 0 88px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; overflow: hidden; border-left: 1px solid rgba(148, 163, 184, .12); color: #7dd3fc; }
+.publicacion-mascota-personaje { z-index: 1; display: block; font-size: 2.25rem; transform-origin: 50% 90%; animation: mascota-caminar-saltar 1.05s ease-in-out infinite; }
+.publicacion-mascota small { color: #94a3b8; font: 600 .58rem/1 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.publicacion-mascota-sombra { position: absolute; top: 68%; width: 34px; height: 7px; border-radius: 50%; background: rgba(2, 6, 23, .65); filter: blur(2px); animation: mascota-sombra 1.05s ease-in-out infinite; }
+.publicacion-mascota-destello { position: absolute; top: 17%; right: 15%; color: #fbbf24; animation: mascota-destello 1.4s ease-in-out infinite; }
+.publicacion-mascota-finalizada .publicacion-mascota-personaje, .publicacion-mascota-finalizada .publicacion-mascota-sombra { animation-play-state: paused; }
+.publicacion-mascota-finalizada .publicacion-mascota-personaje { transform: translateY(-3px) rotate(8deg); }
+@keyframes mascota-caminar-saltar { 0%, 100% { transform: translateY(2px) rotate(-7deg) scaleX(.96); } 20% { transform: translateY(-2px) rotate(7deg) scaleX(1); } 45% { transform: translateY(-15px) rotate(-5deg) scaleX(.94); } 65% { transform: translateY(-4px) rotate(6deg) scaleX(1.02); } 82% { transform: translateY(1px) rotate(-4deg); } }
+@keyframes mascota-sombra { 0%, 100% { transform: scaleX(1); opacity: .6; } 45% { transform: scaleX(.55); opacity: .24; } }
+@keyframes mascota-destello { 0%, 100% { opacity: .35; transform: scale(.75) rotate(0); } 50% { opacity: 1; transform: scale(1.15) rotate(25deg); } }
 .publicacion-error { color: #b91c1c !important; }
+@media (max-width: 420px) { .publicacion-modal { padding: 20px; } .publicacion-mascota { flex-basis: 62px; } .publicacion-mascota-personaje { font-size: 1.9rem; } }
+@media (prefers-reduced-motion: reduce) { .modal-publicacion-pro::part(content), .publicacion-icono, .publicacion-punto-estado, .publicacion-barra span, .publicacion-progreso, .publicacion-consola p, .publicacion-mascota *, .publicacion-mascota { animation: none !important; transition: none !important; } }
 
 .configuracion-header {
   display: flex;

@@ -302,6 +302,7 @@ const EVENTOS_ACTIVIDAD = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touch
 
 const mostrarModalInactividad = ref(false)
 const segundosRestantes = ref(TIEMPO_AVISO_SEG)
+const modalPublicacionActualizacionAbierto = ref(false)
 
 let timerAviso: ReturnType<typeof setTimeout> | null = null
 let timerCuentaRegresiva: ReturnType<typeof setInterval> | null = null
@@ -349,6 +350,7 @@ const iniciarCuentaRegresiva = () => {
 }
 
 const mostrarAvisoInactividad = () => {
+  if (modalPublicacionActualizacionAbierto.value) return
   console.log('[inactividad] 1:50 sin actividad -> mostrando modal de cuenta regresiva') // TEMP: quitar cuando confirmes que funciona
   if (!rutaProtegida.value) return
   mostrarModalInactividad.value = true
@@ -357,8 +359,21 @@ const mostrarAvisoInactividad = () => {
 
 const reiniciarTimerAviso = () => {
   if (timerAviso) clearTimeout(timerAviso)
-  if (!rutaProtegida.value) return
+  if (!rutaProtegida.value || modalPublicacionActualizacionAbierto.value) return
   timerAviso = setTimeout(mostrarAvisoInactividad, TIEMPO_SILENCIO_MS)
+}
+
+const manejarModalPublicacionActualizacion = (evento: Event) => {
+  const detalle = (evento as CustomEvent<{ abierto?: boolean }>).detail
+  modalPublicacionActualizacionAbierto.value = Boolean(detalle?.abierto)
+  if (modalPublicacionActualizacionAbierto.value) {
+    if (timerAviso) clearTimeout(timerAviso)
+    timerAviso = null
+    detenerCuentaRegresiva()
+    mostrarModalInactividad.value = false
+    return
+  }
+  reiniciarTimerAviso()
 }
 
 // El usuario tocó, hizo clic o presionó una tecla: se mantiene la sesión.
@@ -369,6 +384,7 @@ const mantenerSesionActiva = () => {
 }
 
 const manejarActividad = () => {
+  if (modalPublicacionActualizacionAbierto.value) return
   if (mostrarModalInactividad.value) {
     // Cualquier actividad mientras el modal está abierto cuenta como "sigo aquí".
     mantenerSesionActiva()
@@ -422,6 +438,7 @@ onMounted(() => {
   EVENTOS_ACTIVIDAD.forEach((evento) => {
     window.addEventListener(evento, manejarActividad, { passive: true })
   })
+  window.addEventListener('modal-publicacion-actualizacion', manejarModalPublicacionActualizacion)
 
   document.addEventListener('visibilitychange', manejarVisibilityChange)
 
@@ -436,6 +453,7 @@ onUnmounted(() => {
   EVENTOS_ACTIVIDAD.forEach((evento) => {
     window.removeEventListener(evento, manejarActividad)
   })
+  window.removeEventListener('modal-publicacion-actualizacion', manejarModalPublicacionActualizacion)
   document.removeEventListener('visibilitychange', manejarVisibilityChange)
   window.removeEventListener('pageshow', manejarPageshow)
   window.removeEventListener('focus', manejarFocus)

@@ -12,6 +12,7 @@ const { autoUpdater } = require("electron-updater");
 const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
+const { StringDecoder } = require("string_decoder");
 const https = require("https");
 const crypto = require("crypto");
 
@@ -460,7 +461,14 @@ ipcMain.handle("publicar-actualizacion", async () => {
       ["run", "electron:publish"],
       {
         cwd: raiz,
-        env: { ...process.env, GH_TOKEN: token },
+        env: {
+          ...process.env,
+          GH_TOKEN: token,
+          CI: "1",
+          FORCE_COLOR: "0",
+          NO_COLOR: "1",
+          npm_config_color: "false",
+        },
         windowsHide: true,
         shell: process.platform === "win32",
       },
@@ -468,18 +476,30 @@ ipcMain.handle("publicar-actualizacion", async () => {
     let salida = "";
     let progreso = 5;
     let finalizado = false;
+    const decodificadorSalida = new StringDecoder("utf8");
+    const limpiarTextoConsola = (texto) =>
+      texto
+        .replace(/\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g, "")
+        .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
+        .replace(/[\u2500-\u257f]/g, "-")
+        .replace(/[✓✔]/g, "[OK]")
+        .replace(/[✖✘]/g, "[ERROR]")
+        .replace(/[ℹ]/g, "[INFO]")
+        .replace(/[⚠]/g, "[AVISO]")
+        .replace(/\uFFFD/g, "?");
     const emitir = (texto, porcentaje = progreso) => {
       progreso = Math.max(progreso, Math.min(100, porcentaje));
       if (ventanaPrincipal && !ventanaPrincipal.isDestroyed()) {
         ventanaPrincipal.webContents.send("progreso-publicacion", {
-          texto: texto.replaceAll(token, "[oculto]").trim(),
+          texto: limpiarTextoConsola(texto.replaceAll(token, "[oculto]")).trim(),
           porcentaje: progreso,
         });
       }
     };
     const timeout = setTimeout(() => proceso.kill(), 30 * 60 * 1000);
     const procesarSalida = (fragmento) => {
-      salida = (salida + fragmento.toString()).slice(-12000);
+      salida = (salida + limpiarTextoConsola(decodificadorSalida.write(fragmento))).slice(-12000);
       const lineas = salida.split(/\r?\n/);
       salida = lineas.pop() || "";
       for (const linea of lineas) {
