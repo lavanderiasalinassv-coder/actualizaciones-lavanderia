@@ -11,21 +11,20 @@ const { AppError } = require("../utils/errors");
 const normalizarTelefono = (valor) =>
   typeof valor === "string" ? valor.replace(/\D/g, "") : "";
 
-const coincideTelefonoOrden = (orden, celularCliente) => {
-  const codigoPais = normalizarTelefono(orden.codigo_pais);
-  const telefonoOrden = normalizarTelefono(orden.telefono);
-  const telefonoCliente = normalizarTelefono(celularCliente);
-  if (telefonoCliente.length < 7 || telefonoOrden.length < 7) return false;
+const normalizarCorreo = (valor) =>
+  typeof valor === "string" ? valor.trim().toLowerCase() : "";
 
-  const telefonoSinCodigoPais =
-    codigoPais && telefonoOrden.startsWith(codigoPais)
-      ? telefonoOrden.slice(codigoPais.length)
-      : telefonoOrden;
+const coincideClienteOrden = (orden, tarjeta) => {
+  const correoOrden = normalizarCorreo(orden.correo);
+  const correoCliente = normalizarCorreo(tarjeta.correo);
+  const idTarjeta = String(tarjeta.cliente_id ?? "").trim();
+  const idCliente = String(tarjeta.cliente_id_verificado ?? "").trim();
 
-  return (
-    telefonoCliente === telefonoOrden ||
-    telefonoCliente === `${codigoPais}${telefonoOrden}` ||
-    telefonoCliente === telefonoSinCodigoPais
+  return Boolean(
+    correoOrden &&
+    correoOrden === correoCliente &&
+    idTarjeta &&
+    idTarjeta === idCliente
   );
 };
 
@@ -294,7 +293,7 @@ const registrarVisita = async ({ token, ordenId }) => {
   try {
     await conn.beginTransaction();
     const [[orden]] = await conn.execute(
-      `SELECT id, estado, codigo_pais, telefono
+      `SELECT id, estado, correo
        FROM ordenes WHERE id = ? LIMIT 1 FOR UPDATE`,
       [ordenId],
     );
@@ -304,7 +303,8 @@ const registrarVisita = async ({ token, ordenId }) => {
 
     const [[tarjeta]] = await conn.execute(
       `SELECT t.id, t.cliente_id, t.sellos, t.premio_disponible,
-              c.nombre, c.celular, cfg.premio, cfg.visitas_meta
+              c.id AS cliente_id_verificado, c.nombre, c.correo,
+              cfg.premio, cfg.visitas_meta
        FROM lealtad_tarjetas t
        JOIN clientes c ON CONVERT(c.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = t.cliente_id COLLATE utf8mb4_unicode_ci
        JOIN lealtad_configuracion cfg ON cfg.id = 1
@@ -312,7 +312,7 @@ const registrarVisita = async ({ token, ordenId }) => {
       [token],
     );
     if (!tarjeta) throw new AppError("No se encontró la tarjeta de lealtad.", 404);
-    if (!coincideTelefonoOrden(orden, tarjeta.celular)) {
+    if (!coincideClienteOrden(orden, tarjeta)) {
       throw new AppError("La tarjeta no pertenece al cliente de esta orden.", 409);
     }
     const [visitasExistentes] = await conn.execute(
@@ -370,7 +370,7 @@ const canjearPremio = async ({ token, ordenId }) => {
   try {
     await conn.beginTransaction();
     const [[orden]] = await conn.execute(
-      `SELECT id, estado, codigo_pais, telefono
+      `SELECT id, estado, correo
        FROM ordenes WHERE id = ? LIMIT 1 FOR UPDATE`,
       [ordenId],
     );
@@ -380,7 +380,8 @@ const canjearPremio = async ({ token, ordenId }) => {
 
     const [[tarjeta]] = await conn.execute(
       `SELECT t.id, t.cliente_id, t.sellos, t.premio_disponible,
-              c.nombre, c.celular, cfg.premio, cfg.visitas_meta
+              c.id AS cliente_id_verificado, c.nombre, c.correo,
+              cfg.premio, cfg.visitas_meta
        FROM lealtad_tarjetas t
        JOIN clientes c ON CONVERT(c.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = t.cliente_id COLLATE utf8mb4_unicode_ci
        JOIN lealtad_configuracion cfg ON cfg.id = 1
@@ -388,7 +389,7 @@ const canjearPremio = async ({ token, ordenId }) => {
       [token],
     );
     if (!tarjeta) throw new AppError("No se encontró la tarjeta de lealtad.", 404);
-    if (!coincideTelefonoOrden(orden, tarjeta.celular)) {
+    if (!coincideClienteOrden(orden, tarjeta)) {
       throw new AppError("La tarjeta no pertenece al cliente de esta orden.", 409);
     }
     if (!tarjeta.premio_disponible || Number(tarjeta.sellos) < Number(tarjeta.visitas_meta)) {
@@ -454,6 +455,43 @@ const buscarTarjetaLealtadPorTelefono = async (telefono) => {
   return { tarjetaId: fila.tarjeta_id, nombre: fila.nombre, telefono: fila.celular, token: fila.token,
     sellos: Number(fila.sellos), meta: Number(fila.visitas_meta), premioDisponible: Boolean(fila.premio_disponible), premio: fila.premio,
     tipoDescuento: fila.tipo_descuento, valorDescuento: Number(fila.valor_descuento) };
+};
+
+const buscarTarjetaLealtadPorCorreo = async (correo) => {
+  await asegurarCamposPremio();
+  const correoNormalizado = normalizarCorreo(correo);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoNormalizado)) {
+    throw new AppError("Ingresa un correo válido para consultar la tarjeta.", 400);
+  }
+  const [filas] = await pool.execute(
+    `SELECT t.id AS tarjeta_id, t.cliente_id, c.id AS cliente_id_verificado,
+            t.token, t.sellos, t.premio_disponible, c.nombre, c.correo,
+            c.celular, cfg.premio, cfg.tipo_descuento, cfg.valor_descuento, cfg.visitas_meta
+     FROM lealtad_tarjetas t
+     JOIN clientes c ON CONVERT(c.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = t.cliente_id COLLATE utf8mb4_unicode_ci
+     JOIN lealtad_configuracion cfg ON cfg.id = 1
+     WHERE t.activa = 1 AND LOWER(TRIM(c.correo)) = ? LIMIT 2`,
+    [correoNormalizado],
+  );
+  if (!filas.length) return null;
+  if (filas.length > 1) {
+    throw new AppError("Hay varias tarjetas asociadas a ese correo. Revisa los registros del cliente.", 409);
+  }
+  const fila = filas[0];
+  return {
+    tarjetaId: fila.tarjeta_id,
+    clienteId: fila.cliente_id_verificado,
+    nombre: fila.nombre,
+    correo: fila.correo,
+    telefono: fila.celular,
+    token: fila.token,
+    sellos: Number(fila.sellos),
+    meta: Number(fila.visitas_meta),
+    premioDisponible: Boolean(fila.premio_disponible),
+    premio: fila.premio,
+    tipoDescuento: fila.tipo_descuento,
+    valorDescuento: Number(fila.valor_descuento),
+  };
 };
 
 const listarTarjetas = async () => {
@@ -540,7 +578,9 @@ module.exports = {
   verificarCodigoYRegistrarTarjeta,
   obtenerTarjeta,
   registrarVisita,
+  coincideClienteOrden,
   buscarTarjetaLealtadPorTelefono,
+  buscarTarjetaLealtadPorCorreo,
   canjearPremio,
   listarTarjetas,
   ajustarVisitas,
