@@ -177,15 +177,6 @@ const obtenerTarjetaPorTelefono = async (req, res) => {
   }
 };
 
-const obtenerTarjetaPorCorreo = async (req, res) => {
-  if (!requierePersonal(req, res)) return;
-  try {
-    res.json(await query.buscarTarjetaLealtadPorCorreo(req.body?.correo));
-  } catch (error) {
-    manejarError(res, error);
-  }
-};
-
 const canjearPremio = async (req, res) => {
   if (!requierePersonal(req, res)) return;
   try {
@@ -210,7 +201,6 @@ module.exports = {
   obtenerTarjeta,
   registrarVisita,
   obtenerTarjetaPorTelefono,
-  obtenerTarjetaPorCorreo,
   canjearPremio,
   listarTarjetas,
   ajustarVisitas,

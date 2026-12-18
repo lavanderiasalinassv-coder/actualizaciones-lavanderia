@@ -15,7 +15,6 @@ router.post("/lealtad/registro", controller.registrarTarjeta);
 router.get("/lealtad/tarjeta/:token", controller.obtenerTarjeta);
 router.post("/lealtad/visitas", controller.registrarVisita);
 router.post("/lealtad/tarjeta-telefono", controller.obtenerTarjetaPorTelefono);
-router.post("/lealtad/tarjeta-correo", controller.obtenerTarjetaPorCorreo);
 router.post("/lealtad/canjes", controller.canjearPremio);
 
 module.exports = router;
